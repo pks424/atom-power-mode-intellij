@@ -1,0 +1,27 @@
+<idea-plugin>
+    <id>com.pks424.atom-power-mode</id>
+    <name>Atom Power Mode</name>
+    <vendor url="https://github.com/pks424">pks424</vendor>
+    <description><![CDATA[
+        <p>Typing effects for the editor: a combo counter with dancing pixel-art characters, particles from the caret and a gentle screen shake.</p>
+        <p>타자를 치면 도트 캐릭터가 콤보에 맞춰 춤추고, 커서에서 파티클이 튀고, 몰아 치면 화면이 살짝 흔들립니다.</p>
+    ]]></description>
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <applicationConfigurable parentId="tools" id="com.pks424.powermode" displayName="Atom Power Mode"
+                                 instance="com.pks424.powermode.PowerModeConfigurable"/>
+        <editorFactoryListener implementation="com.pks424.powermode.PowerModeListener"/>
+    </extensions>
+
+    <applicationListeners>
+        <listener class="com.pks424.powermode.PowerModeListener"
+                  topic="com.intellij.openapi.actionSystem.ex.AnActionListener"/>
+    </applicationListeners>
+
+    <actions>
+        <action id="com.pks424.powermode.Toggle" class="com.pks424.powermode.TogglePowerModeAction" text="Atom Power Mode">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
+    </actions>
+</idea-plugin>

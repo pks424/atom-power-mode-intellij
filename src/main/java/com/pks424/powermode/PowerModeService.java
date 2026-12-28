@@ -1,0 +1,245 @@
+package com.pks424.powermode;
+
+import com.intellij.openapi.Disposable;
+import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.components.Service;
+import com.intellij.openapi.editor.Editor;
+import com.intellij.openapi.editor.EditorFactory;
+import com.intellij.openapi.editor.EditorKind;
+import com.intellij.openapi.editor.colors.EditorFontType;
+import com.intellij.openapi.editor.event.VisibleAreaListener;
+import com.intellij.openapi.editor.ex.EditorEx;
+import com.intellij.ui.scale.JBUIScale;
+
+import javax.swing.JComponent;
+import javax.swing.JLayeredPane;
+import javax.swing.JRootPane;
+import javax.swing.JViewport;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import java.awt.AWTEvent;
+import java.awt.Font;
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.Toolkit;
+import java.awt.event.AWTEventListener;
+import java.awt.event.HierarchyBoundsListener;
+import java.awt.event.HierarchyEvent;
+import java.awt.event.HierarchyListener;
+import java.awt.event.InputMethodEvent;
+import java.text.AttributedCharacterIterator;
+
+/**
+ * 입력을 받아 콤보를 세고, 지금 입력하는 편집기 위에 파티클 층과 콤보 표시를 겹쳐 놓는다.
+ * 모든 메서드는 화면 스레드(EDT)에서만 부른다. 타이머는 움직이는 것이 있을 때만 돈다.
+ */
+@Service
+public final class PowerModeService implements Disposable {
+    private static final int FRAME_MS = 16, COMBO_TIMEOUT_MS = 10_000;
+    private static final int SHAKE_MS = 90, SHAKE_FROM = 30, SHAKE_FULL = 100;   // 콤보 30 부터 흔들리고 100 에서 가장 세다
+    private static final double SHAKE_PX = 3;
+
+    private final ParticleLayer particles = new ParticleLayer();
+    private ComboView comboView;               // 설정이 바뀌면 버리고 다시 만든다
+    private Editor editor;                     // 지금 층이 올라가 있는 편집기
+    private final Timer frames = new Timer(FRAME_MS, e -> frame());
+    private final Timer linger = new Timer(0, e -> frames.start());   // 졸던 캐릭터를 사라지게 할 때 깨운다
+
+    // 흔들림: 편집기 컴포넌트를 shakeBase 에서 조금씩 옮긴다. shakePlaced 는 마지막으로 옮겨 놓은 자리
+    private JComponent shaken;
+    private Point shakeBase, shakePlaced;
+    private double shakeUntil, shakeAmp;
+
+    private final AWTEventListener ime = this::onIme;
+    private final VisibleAreaListener onScroll = e -> repaintLayers();
+    private final HierarchyListener onShowing = e -> {
+        if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) place();   // 탭 전환
+    };
+    private final HierarchyBoundsListener onMoved = new HierarchyBoundsListener() {
+        @Override public void ancestorMoved(HierarchyEvent e) { place(); }
+        @Override public void ancestorResized(HierarchyEvent e) { place(); }
+    };
+
+    public PowerModeService() {
+        linger.setRepeats(false);
+        Toolkit.getDefaultToolkit().addAWTEventListener(ime, AWTEvent.INPUT_METHOD_EVENT_MASK);
+    }
+
+    static PowerModeService get() { return ApplicationManager.getApplication().getService(PowerModeService.class); }
+
+    private static double now() { return System.nanoTime() / 1e6; }
+
+    // ---------- 입력 ----------
+    /** 편집기에 키 하나가 들어간 직후. key 는 Enter·Backspace 또는 그 밖의 아무 이름 */
+    void typed(Editor target, String key) {
+        PowerModeSettings settings = PowerModeSettings.get();
+        if (!settings.enabled || target == null || target.isDisposed() || target.isViewer()
+                || target.getEditorKind() != EditorKind.MAIN_EDITOR) return;
+        double now = now();
+        attach(target);
+        int combo = comboView.combo() + 1;
+        Font font = target.getColorsScheme().getFont(EditorFontType.BOLD);
+        comboView.setVisible(true);
+        comboView.key(key, combo, font, target.getColorsScheme().getDefaultForeground(), now);
+        if (settings.particles) {
+            Point caret = target.visualPositionToXY(target.getCaretModel().getVisualPosition());
+            caret.y += (int) (target.getLineHeight() * 0.7);
+            caret = SwingUtilities.convertPoint(target.getContentComponent(), caret, viewport(target));
+            particles.burst(caret.x, caret.y, now);
+        }
+        if (settings.shake && combo >= SHAKE_FROM) startShake(target.getComponent(), combo, now);
+        linger.stop();
+        frames.start();
+    }
+
+    /** 한글처럼 조합해서 넣는 글자. 조합 중인 글자가 바뀔 때마다 키 하나로 센다(확정만 하는 이벤트는 세지 않는다) */
+    private void onIme(AWTEvent e) {
+        if (!(e instanceof InputMethodEvent ie) || e.getID() != InputMethodEvent.INPUT_METHOD_TEXT_CHANGED) return;
+        AttributedCharacterIterator text = ie.getText();
+        if (text == null || text.getEndIndex() - text.getBeginIndex() <= ie.getCommittedCharacterCount()) return;
+        for (Editor ed : EditorFactory.getInstance().getAllEditors()) {
+            if (ed.getContentComponent() == e.getSource()) {
+                SwingUtilities.invokeLater(() -> typed(ed, "ime"));   // 편집기가 글자를 넣은 뒤에 커서 자리를 잡는다
+                return;
+            }
+        }
+    }
+
+    // ---------- 층 붙이기 ----------
+    private static JViewport viewport(Editor e) { return ((EditorEx) e).getScrollPane().getViewport(); }
+
+    private void attach(Editor target) {
+        if (comboView == null) {
+            PowerModeSettings s = PowerModeSettings.get();
+            comboView = new ComboView(s.showCharacter ? s.character : null, COMBO_TIMEOUT_MS);
+        }
+        if (editor != target) {
+            detach();
+            editor = target;
+            editor.getScrollingModel().addVisibleAreaListener(onScroll);
+            editor.getContentComponent().addHierarchyListener(onShowing);
+            editor.getComponent().addHierarchyBoundsListener(onMoved);
+        }
+        place();
+    }
+
+    /** 편집기에서 층을 떼고 흔들던 것도 제자리에 돌려놓는다 */
+    private void detach() {
+        stopShake();
+        particles.clear();
+        remove(particles);
+        if (comboView != null) remove(comboView);
+        if (editor == null) return;
+        editor.getScrollingModel().removeVisibleAreaListener(onScroll);
+        editor.getContentComponent().removeHierarchyListener(onShowing);
+        editor.getComponent().removeHierarchyBoundsListener(onMoved);
+        editor = null;
+    }
+
+    /** 창의 층 묶음(JLayeredPane)에서 편집기가 보이는 자리에 맞춘다. 편집기가 가려졌으면 뗀다 */
+    private void place() {
+        if (editor == null || comboView == null) return;
+        JViewport view = viewport(editor);
+        JRootPane root = SwingUtilities.getRootPane(view);
+        if (root == null || !editor.getContentComponent().isShowing()) {   // 떼어 내는 중에는 바깥쪽(view)이 아직 보인다고 나온다
+            remove(particles);
+            remove(comboView);
+            return;
+        }
+        JLayeredPane panes = root.getLayeredPane();
+        if (particles.getParent() != panes) {   // 편집기 바로 위, 팝업보다는 아래
+            panes.add(particles, Integer.valueOf(JLayeredPane.DEFAULT_LAYER + 1));
+            panes.add(comboView, Integer.valueOf(JLayeredPane.DEFAULT_LAYER + 2));
+        }
+        Rectangle r = SwingUtilities.convertRectangle(view, new Rectangle(view.getSize()), panes);
+        if (shaken != null) {   // 흔들린 만큼은 뺀다
+            followLayout();
+            r.translate(shakeBase.x - shakePlaced.x, shakeBase.y - shakePlaced.y);
+        }
+        particles.setBounds(r);
+        int right = JBUIScale.scale(10), top = JBUIScale.scale(34);
+        comboView.setLocation(r.x + r.width - comboView.getWidth() - right, r.y + top);
+    }
+
+    private static void remove(JComponent c) {
+        if (c.getParent() instanceof JComponent parent) {
+            parent.remove(c);
+            parent.repaint(c.getBounds());
+        }
+    }
+
+    private void repaintLayers() {
+        particles.repaint();
+        if (comboView != null) comboView.repaint();
+    }
+
+    // ---------- 프레임 ----------
+    private void frame() {
+        double now = now();
+        boolean busy = particles.step(now) | stepShake(now);
+        if (comboView != null) {
+            busy |= comboView.step(now);
+            if (!busy && comboView.isLingering()) {
+                linger.setInitialDelay((int) Math.max(1, comboView.lingerLeft(now)));
+                linger.restart();
+            }
+        }
+        if (!busy) frames.stop();
+    }
+
+    // ---------- 흔들림 ----------
+    private void startShake(JComponent c, int combo, double now) {
+        if (shaken != c) stopShake();
+        if (shaken == null) {
+            shaken = c;
+            shakeBase = shakePlaced = c.getLocation();
+        }
+        shakeAmp = SHAKE_PX * Math.min(1, 0.3 + 0.7 * (combo - SHAKE_FROM) / (SHAKE_FULL - SHAKE_FROM));
+        shakeUntil = now + SHAKE_MS;
+    }
+
+    private boolean stepShake(double now) {
+        if (shaken == null) return false;
+        if (now >= shakeUntil) {
+            stopShake();
+            return false;
+        }
+        followLayout();
+        shakePlaced = new Point(shakeBase.x + offset(), shakeBase.y + offset());
+        shaken.setLocation(shakePlaced);
+        return true;
+    }
+
+    /** 그 사이 IDE 가 화면을 다시 배치해 편집기를 옮겼으면 그 자리를 새 기준으로 삼는다 */
+    private void followLayout() {
+        if (!shaken.getLocation().equals(shakePlaced)) shakeBase = shakePlaced = shaken.getLocation();
+    }
+
+    private int offset() { return (int) Math.round((Math.random() - 0.5) * 2 * JBUIScale.scale((float) shakeAmp)); }
+
+    private void stopShake() {
+        if (shaken == null) return;
+        JComponent c = shaken;
+        shaken = null;
+        if (c.getLocation().equals(shakePlaced)) c.setLocation(shakeBase);
+    }
+
+    // ---------- 정리 ----------
+    /** 설정이 바뀌었을 때: 모두 걷어 내고 다음 입력에서 새 설정으로 다시 만든다 */
+    void reset() {
+        frames.stop();
+        linger.stop();
+        detach();
+        comboView = null;
+    }
+
+    void editorClosed(Editor closed) {
+        if (closed == editor) detach();
+    }
+
+    @Override
+    public void dispose() {
+        Toolkit.getDefaultToolkit().removeAWTEventListener(ime);
+        reset();
+    }
+}
