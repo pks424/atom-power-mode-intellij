@@ -8,15 +8,16 @@ VS Code 확장 [atom-power-mode](https://github.com/pks424/atom-power-mode)를 I
 - 커서에서 네모 파티클이 튄다.
 - 콤보 30 부터 화면이 살짝 흔들리고 100 에서 가장 세다.
 - 한글은 조합 중인 글자가 바뀔 때마다 키 하나로 센다.
+- JetBrains Air 의 대화 입력창에서도 나온다. 캐릭터는 입력 상자 위 오른쪽에 앉고, 위에 자리가 없는 작은 팝업 입력창에서는 파티클만 튄다.
 
-VS Code판에 있는 다른 파티클 모양, 타자 효과, 감탄사, 저장 도장은 아직 없다. 편집기 탭에서만 동작하고 터미널과 대화 입력창에서는 동작하지 않는다.
+VS Code판에 있는 다른 파티클 모양, 타자 효과, 감탄사, 저장 도장은 아직 없다. 터미널에서는 동작하지 않는다.
 
 ## 설치
 
 IntelliJ 2026.3 이상에서 쓴다.
 
 1. Settings > Plugins > 톱니바퀴 > Install Plugin from Disk…
-2. `build/distributions/atom-power-mode-intellij-0.1.0.zip` 을 고른다.
+2. `build/distributions/atom-power-mode-intellij-0.2.0.zip` 을 고른다.
 
 켜고 끄기는 Tools > Atom Power Mode, 캐릭터·파티클·흔들림 설정은 Settings > Tools > Atom Power Mode 에 있다.
 

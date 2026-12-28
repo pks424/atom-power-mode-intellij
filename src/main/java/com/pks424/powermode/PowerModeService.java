@@ -18,6 +18,7 @@ import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import java.awt.AWTEvent;
+import java.awt.Container;
 import java.awt.Font;
 import java.awt.Point;
 import java.awt.Rectangle;
@@ -38,6 +39,8 @@ public final class PowerModeService implements Disposable {
     private static final int FRAME_MS = 16, COMBO_TIMEOUT_MS = 10_000;
     private static final int SHAKE_MS = 90, SHAKE_FROM = 30, SHAKE_FULL = 100;   // 콤보 30 부터 흔들리고 100 에서 가장 세다
     private static final double SHAKE_PX = 3;
+    private static final String AIR_PROMPT = "com.intellij.air.frontend.prompt.AirPromptEditorTextField";   // JetBrains Air 입력칸. Air 가 없어도 돌도록 이름으로만 알아본다
+    private static final int PROMPT_SPILL = 60, PROMPT_EDGE = 8;   // 파티클이 입력칸 밖으로 튈 여유, 입력칸 위쪽부터 상자 테두리까지
 
     private final ParticleLayer particles = new ParticleLayer();
     private ComboView comboView;               // 설정이 바뀌면 버리고 다시 만든다
@@ -74,17 +77,17 @@ public final class PowerModeService implements Disposable {
     void typed(Editor target, String key) {
         PowerModeSettings settings = PowerModeSettings.get();
         if (!settings.enabled || target == null || target.isDisposed() || target.isViewer()
-                || target.getEditorKind() != EditorKind.MAIN_EDITOR) return;
+                || target.getEditorKind() != EditorKind.MAIN_EDITOR && !isPrompt(target)) return;
         double now = now();
         attach(target);
         int combo = comboView.combo() + 1;
         Font font = target.getColorsScheme().getFont(EditorFontType.BOLD);
         comboView.setVisible(true);
         comboView.key(key, combo, font, target.getColorsScheme().getDefaultForeground(), now);
-        if (settings.particles) {
+        if (settings.particles && particles.getParent() != null) {
             Point caret = target.visualPositionToXY(target.getCaretModel().getVisualPosition());
             caret.y += (int) (target.getLineHeight() * 0.7);
-            caret = SwingUtilities.convertPoint(target.getContentComponent(), caret, viewport(target));
+            caret = SwingUtilities.convertPoint(target.getContentComponent(), caret, particles);
             particles.burst(caret.x, caret.y, now);
         }
         if (settings.shake && combo >= SHAKE_FROM) startShake(target.getComponent(), combo, now);
@@ -107,6 +110,11 @@ public final class PowerModeService implements Disposable {
 
     // ---------- 층 붙이기 ----------
     private static JViewport viewport(Editor e) { return ((EditorEx) e).getScrollPane().getViewport(); }
+
+    private static boolean isPrompt(Editor e) {
+        Container parent = e.getComponent().getParent();
+        return parent != null && parent.getClass().getName().equals(AIR_PROMPT);
+    }
 
     private void attach(Editor target) {
         if (comboView == null) {
@@ -149,16 +157,29 @@ public final class PowerModeService implements Disposable {
         JLayeredPane panes = root.getLayeredPane();
         if (particles.getParent() != panes) {   // 편집기 바로 위, 팝업보다는 아래
             panes.add(particles, Integer.valueOf(JLayeredPane.DEFAULT_LAYER + 1));
-            panes.add(comboView, Integer.valueOf(JLayeredPane.DEFAULT_LAYER + 2));
         }
+        if (comboView.getParent() != panes) panes.add(comboView, Integer.valueOf(JLayeredPane.DEFAULT_LAYER + 2));
         Rectangle r = SwingUtilities.convertRectangle(view, new Rectangle(view.getSize()), panes);
         if (shaken != null) {   // 흔들린 만큼은 뺀다
             followLayout();
             r.translate(shakeBase.x - shakePlaced.x, shakeBase.y - shakePlaced.y);
         }
+        if (isPrompt(editor)) {
+            placeAroundPrompt(r, panes);
+            return;
+        }
         particles.setBounds(r);
         int right = JBUIScale.scale(10), top = JBUIScale.scale(34);
         comboView.setLocation(r.x + r.width - comboView.getWidth() - right, r.y + top);
+    }
+
+    /** 입력칸은 낮아서 캐릭터가 안에 들어가지 않는다. 입력 상자 위 오른쪽에 앉히고, 위에 자리가 없는 작은 팝업이면 파티클만 보인다 */
+    private void placeAroundPrompt(Rectangle r, JLayeredPane panes) {
+        int edge = JBUIScale.scale(PROMPT_EDGE), spill = JBUIScale.scale(PROMPT_SPILL);
+        int x = r.x + r.width - comboView.getWidth(), y = r.y - edge - comboView.getHeight();
+        if (y >= 0) comboView.setLocation(x, y); else remove(comboView);
+        r.grow(spill, spill);
+        particles.setBounds(r.intersection(new Rectangle(panes.getSize())));
     }
 
     private static void remove(JComponent c) {

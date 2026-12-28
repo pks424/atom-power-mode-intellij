@@ -3,9 +3,13 @@
     <name>Atom Power Mode</name>
     <vendor url="https://github.com/pks424">pks424</vendor>
     <description><![CDATA[
-        <p>Typing effects for the editor: a combo counter with dancing pixel-art characters, particles from the caret and a gentle screen shake.</p>
-        <p>타자를 치면 도트 캐릭터가 콤보에 맞춰 춤추고, 커서에서 파티클이 튀고, 몰아 치면 화면이 살짝 흔들립니다.</p>
+        <p>Typing effects for the editor and the JetBrains Air prompt: a combo counter with dancing pixel-art characters, particles from the caret and a gentle screen shake.</p>
+        <p>타자를 치면 도트 캐릭터가 콤보에 맞춰 춤추고, 커서에서 파티클이 튀고, 몰아 치면 화면이 살짝 흔들립니다. JetBrains Air 대화 입력창에서도 됩니다.</p>
     ]]></description>
+    <change-notes><![CDATA[
+        <p><b>0.2.0</b> Works in the JetBrains Air prompt too. JetBrains Air 대화 입력창에서도 콤보와 파티클이 나옵니다.</p>
+        <p><b>0.1.0</b> First release.</p>
+    ]]></change-notes>
     <depends>com.intellij.modules.platform</depends>
 
     <extensions defaultExtensionNs="com.intellij">

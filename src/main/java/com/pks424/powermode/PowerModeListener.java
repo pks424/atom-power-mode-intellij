@@ -17,7 +17,7 @@ import java.util.Map;
 /** IntelliJ 가 알려 주는 입력을 서비스로 넘긴다. 일반 글자는 타자 알림으로, Enter·Backspace 같은 키는 동작(액션) 알림으로 온다 */
 public final class PowerModeListener implements AnActionListener, EditorFactoryListener {
     private static final Map<String, String> KEYS = Map.of(
-            "EditorEnter", "Enter", "EditorStartNewLine", "Enter",
+            "EditorEnter", "Enter", "EditorStartNewLine", "Enter", "Air.Chat.Prompt.NewLine", "Enter",
             "EditorChooseLookupItem", "Enter", "EditorChooseLookupItemReplace", "Tab",   // 자동완성 고르기
             "EditorBackSpace", "Backspace", "EditorDelete", "Delete", "EditorTab", "Tab");
 
