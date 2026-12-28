@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.pks424"
-version = "0.2.0"
+version = "0.3.0"
 
 repositories {
     mavenCentral()
@@ -12,7 +12,11 @@ repositories {
 }
 
 dependencies {
-    intellijPlatform { local(providers.gradleProperty("ideaPath")) }
+    intellijPlatform {
+        local(providers.gradleProperty("ideaPath"))
+        bundledPlugin("org.jetbrains.plugins.terminal")
+        bundledModule("intellij.terminal.frontend")
+    }
 }
 
 tasks.withType<JavaCompile> {

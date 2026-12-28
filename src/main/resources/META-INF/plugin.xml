@@ -3,14 +3,16 @@
     <name>Atom Power Mode</name>
     <vendor url="https://github.com/pks424">pks424</vendor>
     <description><![CDATA[
-        <p>Typing effects for the editor and the JetBrains Air prompt: a combo counter with dancing pixel-art characters, particles from the caret and a gentle screen shake.</p>
-        <p>타자를 치면 도트 캐릭터가 콤보에 맞춰 춤추고, 커서에서 파티클이 튀고, 몰아 치면 화면이 살짝 흔들립니다. JetBrains Air 대화 입력창에서도 됩니다.</p>
+        <p>Typing effects for the editor, the terminal and JetBrains Air: a combo counter with dancing pixel-art characters, particles from the caret and a gentle screen shake.</p>
+        <p>타자를 치면 도트 캐릭터가 콤보에 맞춰 춤추고, 커서에서 파티클이 튀고, 몰아 치면 화면이 살짝 흔들립니다. 터미널(Claude Code 포함)과 JetBrains Air 에서도 됩니다.</p>
     ]]></description>
     <change-notes><![CDATA[
+        <p><b>0.3.0</b> Works in the terminal, including command-line agents such as Claude Code. You can turn it off in the settings. In JetBrains Air the character now sits at the top right of the tab. 터미널에서도 콤보와 파티클이 나옵니다(설정에서 끌 수 있습니다). JetBrains Air 에서 캐릭터 자리를 탭 오른쪽 위로 옮겼습니다.</p>
         <p><b>0.2.0</b> Works in the JetBrains Air prompt too. JetBrains Air 대화 입력창에서도 콤보와 파티클이 나옵니다.</p>
         <p><b>0.1.0</b> First release.</p>
     ]]></change-notes>
     <depends>com.intellij.modules.platform</depends>
+    <depends optional="true" config-file="terminal.xml">org.jetbrains.plugins.terminal</depends>
 
     <extensions defaultExtensionNs="com.intellij">
         <applicationConfigurable parentId="tools" id="com.pks424.powermode" displayName="Atom Power Mode"

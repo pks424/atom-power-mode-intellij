@@ -9,6 +9,7 @@ import com.intellij.openapi.editor.EditorKind;
 import com.intellij.openapi.editor.colors.EditorFontType;
 import com.intellij.openapi.editor.event.VisibleAreaListener;
 import com.intellij.openapi.editor.ex.EditorEx;
+import com.intellij.openapi.util.Key;
 import com.intellij.ui.scale.JBUIScale;
 
 import javax.swing.JComponent;
@@ -29,6 +30,7 @@ import java.awt.event.HierarchyEvent;
 import java.awt.event.HierarchyListener;
 import java.awt.event.InputMethodEvent;
 import java.text.AttributedCharacterIterator;
+import java.util.function.Supplier;
 
 /**
  * 입력을 받아 콤보를 세고, 지금 입력하는 편집기 위에 파티클 층과 콤보 표시를 겹쳐 놓는다.
@@ -40,7 +42,10 @@ public final class PowerModeService implements Disposable {
     private static final int SHAKE_MS = 90, SHAKE_FROM = 30, SHAKE_FULL = 100;   // 콤보 30 부터 흔들리고 100 에서 가장 세다
     private static final double SHAKE_PX = 3;
     private static final String AIR_PROMPT = "com.intellij.air.frontend.prompt.AirPromptEditorTextField";   // JetBrains Air 입력칸. Air 가 없어도 돌도록 이름으로만 알아본다
-    private static final int PROMPT_SPILL = 60, PROMPT_EDGE = 8;   // 파티클이 입력칸 밖으로 튈 여유, 입력칸 위쪽부터 상자 테두리까지
+    private static final String TAB_PANEL = "com.intellij.openapi.fileEditor.impl.EditorCompositePanel";   // 편집기 탭 하나의 화면 전체
+    private static final int PROMPT_SPILL = 60;   // 파티클이 입력칸 밖으로 튈 여유
+    /** 터미널 화면에만 붙는 표시이자 그 커서 자리(편집기 안 좌표). TerminalTyping 이 붙인다 */
+    static final Key<Supplier<Point>> TERMINAL_CARET = Key.create("atom.power.mode.terminal.caret");
 
     private final ParticleLayer particles = new ParticleLayer();
     private ComboView comboView;               // 설정이 바뀌면 버리고 다시 만든다
@@ -76,8 +81,10 @@ public final class PowerModeService implements Disposable {
     /** 편집기에 키 하나가 들어간 직후. key 는 Enter·Backspace 또는 그 밖의 아무 이름 */
     void typed(Editor target, String key) {
         PowerModeSettings settings = PowerModeSettings.get();
-        if (!settings.enabled || target == null || target.isDisposed() || target.isViewer()
-                || target.getEditorKind() != EditorKind.MAIN_EDITOR && !isPrompt(target)) return;
+        if (!settings.enabled || target == null || target.isDisposed()) return;
+        Supplier<Point> terminal = target.getUserData(TERMINAL_CARET);
+        if (terminal != null ? !settings.terminal
+                : target.isViewer() || target.getEditorKind() != EditorKind.MAIN_EDITOR && !isPrompt(target)) return;
         double now = now();
         attach(target);
         int combo = comboView.combo() + 1;
@@ -85,7 +92,7 @@ public final class PowerModeService implements Disposable {
         comboView.setVisible(true);
         comboView.key(key, combo, font, target.getColorsScheme().getDefaultForeground(), now);
         if (settings.particles && particles.getParent() != null) {
-            Point caret = target.visualPositionToXY(target.getCaretModel().getVisualPosition());
+            Point caret = terminal != null ? terminal.get() : target.visualPositionToXY(target.getCaretModel().getVisualPosition());
             caret.y += (int) (target.getLineHeight() * 0.7);
             caret = SwingUtilities.convertPoint(target.getContentComponent(), caret, particles);
             particles.burst(caret.x, caret.y, now);
@@ -158,28 +165,27 @@ public final class PowerModeService implements Disposable {
         if (particles.getParent() != panes) {   // 편집기 바로 위, 팝업보다는 아래
             panes.add(particles, Integer.valueOf(JLayeredPane.DEFAULT_LAYER + 1));
         }
-        if (comboView.getParent() != panes) panes.add(comboView, Integer.valueOf(JLayeredPane.DEFAULT_LAYER + 2));
         Rectangle r = SwingUtilities.convertRectangle(view, new Rectangle(view.getSize()), panes);
         if (shaken != null) {   // 흔들린 만큼은 뺀다
             followLayout();
             r.translate(shakeBase.x - shakePlaced.x, shakeBase.y - shakePlaced.y);
         }
-        if (isPrompt(editor)) {
-            placeAroundPrompt(r, panes);
-            return;
+        Rectangle screen = r;   // 캐릭터는 이 자리의 오른쪽 위에 앉는다
+        if (isPrompt(editor)) {   // Air 입력칸은 낮아서 캐릭터는 탭 화면을 기준으로 앉히고, 파티클은 입력칸 둘레까지 튀게 한다
+            Container tab = view;
+            while (tab != null && !tab.getClass().getName().equals(TAB_PANEL)) tab = tab.getParent();
+            screen = tab == null ? null : SwingUtilities.convertRectangle(tab, new Rectangle(tab.getSize()), panes);
+            int spill = JBUIScale.scale(PROMPT_SPILL);
+            r = new Rectangle(r.x - spill, r.y - spill, r.width + 2 * spill, r.height + 2 * spill).intersection(new Rectangle(panes.getSize()));
         }
         particles.setBounds(r);
+        if (screen == null) {   // 탭이 아닌 작은 팝업 입력창에는 앉힐 자리가 없다
+            remove(comboView);
+            return;
+        }
+        if (comboView.getParent() != panes) panes.add(comboView, Integer.valueOf(JLayeredPane.DEFAULT_LAYER + 2));
         int right = JBUIScale.scale(10), top = JBUIScale.scale(34);
-        comboView.setLocation(r.x + r.width - comboView.getWidth() - right, r.y + top);
-    }
-
-    /** 입력칸은 낮아서 캐릭터가 안에 들어가지 않는다. 입력 상자 위 오른쪽에 앉히고, 위에 자리가 없는 작은 팝업이면 파티클만 보인다 */
-    private void placeAroundPrompt(Rectangle r, JLayeredPane panes) {
-        int edge = JBUIScale.scale(PROMPT_EDGE), spill = JBUIScale.scale(PROMPT_SPILL);
-        int x = r.x + r.width - comboView.getWidth(), y = r.y - edge - comboView.getHeight();
-        if (y >= 0) comboView.setLocation(x, y); else remove(comboView);
-        r.grow(spill, spill);
-        particles.setBounds(r.intersection(new Rectangle(panes.getSize())));
+        comboView.setLocation(screen.x + screen.width - comboView.getWidth() - right, screen.y + top);
     }
 
     private static void remove(JComponent c) {

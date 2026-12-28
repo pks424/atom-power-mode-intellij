@@ -1,0 +1,6 @@
+<!-- 터미널 플러그인이 켜져 있을 때만 읽힌다 -->
+<idea-plugin>
+    <extensions defaultExtensionNs="com.intellij">
+        <editorFactoryListener implementation="com.pks424.powermode.TerminalTyping"/>
+    </extensions>
+</idea-plugin>

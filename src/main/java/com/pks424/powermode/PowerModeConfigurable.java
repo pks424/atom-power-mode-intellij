@@ -22,6 +22,7 @@ public final class PowerModeConfigurable implements Configurable {
     private final JCheckBox enabled = new JCheckBox("파워 모드 켜기");
     private final JCheckBox particles = new JCheckBox("커서에서 파티클 튀기");
     private final JCheckBox shake = new JCheckBox("콤보 30 부터 화면 흔들기");
+    private final JCheckBox terminal = new JCheckBox("터미널에서도 켜기 (Air 대화 화면 포함)");
     private final ComboBox<String> display = new ComboBox<>();
 
     @Override
@@ -42,6 +43,7 @@ public final class PowerModeConfigurable implements Configurable {
                 .addComponent(enabled)
                 .addComponent(particles)
                 .addComponent(shake)
+                .addComponent(terminal)
                 .addLabeledComponent("콤보 표시:", display)
                 .addComponentFillVertically(new JPanel(), 0)
                 .getPanel();
@@ -53,7 +55,7 @@ public final class PowerModeConfigurable implements Configurable {
     public boolean isModified() {
         PowerModeSettings s = PowerModeSettings.get();
         return enabled.isSelected() != s.enabled || particles.isSelected() != s.particles || shake.isSelected() != s.shake
-                || !displayOf(s).equals(display.getItem());
+                || terminal.isSelected() != s.terminal || !displayOf(s).equals(display.getItem());
     }
 
     @Override
@@ -62,6 +64,7 @@ public final class PowerModeConfigurable implements Configurable {
         s.enabled = enabled.isSelected();
         s.particles = particles.isSelected();
         s.shake = shake.isSelected();
+        s.terminal = terminal.isSelected();
         s.showCharacter = !NUMBER.equals(display.getItem());
         if (s.showCharacter) s.character = display.getItem();
         PowerModeService.get().reset();
@@ -73,6 +76,7 @@ public final class PowerModeConfigurable implements Configurable {
         enabled.setSelected(s.enabled);
         particles.setSelected(s.particles);
         shake.setSelected(s.shake);
+        terminal.setSelected(s.terminal);
         display.setItem(displayOf(s));
     }
 }

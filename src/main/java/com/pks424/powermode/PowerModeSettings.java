@@ -14,6 +14,7 @@ public final class PowerModeSettings implements PersistentStateComponent<PowerMo
     public boolean enabled = true;
     public boolean particles = true;
     public boolean shake = true;
+    public boolean terminal = true;        // 터미널에서도(Air 대화 탭 포함)
     public boolean showCharacter = true;   // false 면 큰 콤보 숫자
     public String character = "cat";       // characters.json 의 이름
 
