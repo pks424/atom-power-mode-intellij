@@ -1,8 +1,10 @@
 package com.pks424.powermode;
 
-import com.intellij.util.SVGLoader;
+import com.intellij.openapi.util.IconLoader;
+import com.intellij.util.IconUtil;
 
 import javax.imageio.ImageIO;
+import javax.swing.Icon;
 import java.awt.Graphics2D;
 import java.awt.Image;
 import java.awt.RenderingHints;
@@ -66,7 +68,7 @@ final class Pictures {
     private static BufferedImage read(Path file) throws IOException {
         try (InputStream in = Files.newInputStream(file)) {
             boolean svg = file.toString().toLowerCase(Locale.ROOT).endsWith(".svg");
-            Image image = svg ? SVGLoader.load(in, 2f) : ImageIO.read(in);
+            Image image = svg ? readSvg(file) : ImageIO.read(in);
             if (image == null) return null;   // ImageIO 가 모르는 형식
             int w = image.getWidth(null), h = image.getHeight(null);
             double k = Math.min(1, (double) MAX_SIDE / Math.max(w, h));
@@ -77,6 +79,18 @@ final class Pictures {
             g.dispose();
             return small;
         }
+    }
+
+    /** SVG 는 IDE 의 아이콘 읽기로 그린다. 작은 그림도 또렷하게 두 배로 키운다. 못 읽으면 null */
+    private static Image readSvg(Path file) throws IOException {
+        Icon icon = IconLoader.findIcon(file.toUri().toURL(), false);
+        if (icon == null || icon.getIconWidth() <= 1) return null;   // 깨진 파일은 1px 빈 아이콘이 된다
+        icon = IconUtil.scale(icon, null, 2f);
+        BufferedImage image = new BufferedImage(icon.getIconWidth(), icon.getIconHeight(), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = image.createGraphics();
+        icon.paintIcon(null, g, 0, 0);
+        g.dispose();
+        return image;
     }
 
     private Pictures() {}

@@ -16,8 +16,16 @@ public final class PowerModeSettings implements PersistentStateComponent<PowerMo
     public String particleShape = "square"; // 효과 이름(Effects.ALL) 또는 square·star·heart·image
     public String particleImage = "";       // image 모양일 때 쓸 그림 파일이나 폴더
     public boolean syntaxColor = false;     // true 면 친 글자의 문법 색, false 면 무지개
+    public int particleCount = 12;          // 키 하나에 튀는 수(±50%). 네모·별·하트만
+    public double particleSize = 3.5, gravity = 0.12;
+    public int maxParticles = 500;          // 동시에 떠 있는 파티클 상한
     public boolean keyEffects = false;      // Enter 폭죽 · Backspace 빨려 들기 · 저장 도장
     public boolean shake = true;
+    public double shakeIntensity = 3;       // 가장 셀 때의 폭(px)
+    public int shakeDuration = 90;          // 밀리초
+    public int shakeFrom = 30;              // 이 콤보부터 흔들린다. 0 이면 늘 가장 세게
+    public int comboTimeout = 10;           // 입력이 없으면 콤보가 끝날 때까지의 초. 0 이면 끝나지 않는다
+    public int activationThreshold = 0;     // 이 콤보부터 파티클과 흔들림이 나온다
     public boolean terminal = true;        // 터미널에서도(Air 대화 탭 포함)
     public boolean showCombo = true;       // false 면 콤보를 세기만 하고 보이지 않는다
     public boolean showCharacter = true;   // false 면 큰 콤보 숫자

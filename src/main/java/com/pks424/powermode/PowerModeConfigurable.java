@@ -4,13 +4,20 @@ import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory;
 import com.intellij.openapi.options.Configurable;
 import com.intellij.openapi.ui.ComboBox;
 import com.intellij.openapi.ui.TextFieldWithBrowseButton;
+import com.intellij.ui.TitledSeparator;
 import com.intellij.util.ui.FormBuilder;
 
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.JCheckBox;
 import javax.swing.JComponent;
+import javax.swing.JFormattedTextField;
+import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JPanel;
+import javax.swing.JSpinner;
+import javax.swing.SpinnerNumberModel;
+import javax.swing.text.DefaultFormatter;
+import java.awt.BorderLayout;
 import java.awt.Component;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -54,15 +61,25 @@ public final class PowerModeConfigurable implements Configurable {
     private final ComboBox<String> shape = choice(SHAPES, s -> s.particleShape, (s, v) -> s.particleShape = v);
     private final TextFieldWithBrowseButton image = new TextFieldWithBrowseButton();
     private final ComboBox<String> color = choice(COLORS, s -> s.syntaxColor ? "syntax" : "rainbow", (s, v) -> s.syntaxColor = v.equals("syntax"));
+    private final JLabel pictureNote = new JLabel(" ");
+    private final JSpinner count = number(12, 1, 60, 1, s -> s.particleCount, (s, v) -> s.particleCount = v.intValue());
+    private final JSpinner size = number(3.5, 1.0, 12.0, 0.5, s -> s.particleSize, (s, v) -> s.particleSize = v.doubleValue());
+    private final JSpinner gravity = number(0.12, 0.0, 1.0, 0.02, s -> s.gravity, (s, v) -> s.gravity = v.doubleValue());
+    private final JSpinner max = number(500, 50, 3000, 50, s -> s.maxParticles, (s, v) -> s.maxParticles = v.intValue());
     private final JCheckBox keyEffects = check("키마다 다른 효과: Enter 폭죽, Backspace 빨려 들기, 저장하면 SAVED! 도장 (도장은 코드 편집기만)",
             s -> s.keyEffects, (s, v) -> s.keyEffects = v);
-    private final JCheckBox shake = check("콤보 30 부터 화면 흔들기", s -> s.shake, (s, v) -> s.shake = v);
+    private final JCheckBox shake = check("화면 흔들기", s -> s.shake, (s, v) -> s.shake = v);
+    private final JSpinner shakeFrom = number(30, 0, 1000, 10, s -> s.shakeFrom, (s, v) -> s.shakeFrom = v.intValue());
+    private final JSpinner intensity = number(3.0, 0.0, 20.0, 0.5, s -> s.shakeIntensity, (s, v) -> s.shakeIntensity = v.doubleValue());
+    private final JSpinner duration = number(90, 0, 1000, 10, s -> s.shakeDuration, (s, v) -> s.shakeDuration = v.intValue());
     private final JCheckBox terminal = check("터미널에서도 켜기 (Air 대화 화면 포함)", s -> s.terminal, (s, v) -> s.terminal = v);
     private final ComboBox<String> display = choice(DISPLAYS, s -> !s.showCombo ? NONE : s.showCharacter ? s.character : NUMBER, (s, v) -> {
         s.showCombo = !v.equals(NONE);
         s.showCharacter = !v.equals(NUMBER);
         if (s.showCombo && s.showCharacter) s.character = v;
     });
+    private final JSpinner timeout = number(10, 0, 120, 1, s -> s.comboTimeout, (s, v) -> s.comboTimeout = v.intValue());
+    private final JSpinner threshold = number(0, 0, 1000, 10, s -> s.activationThreshold, (s, v) -> s.activationThreshold = v.intValue());
     private final ComboBox<String> milestone = choice(MILESTONES, s -> s.milestoneEffect, (s, v) -> s.milestoneEffect = v);
     private final JCheckBox exclamations = check("콤보 10마다 감탄사 띄우기", s -> s.exclamations, (s, v) -> s.exclamations = v);
     private final ComboBox<String> language = choice(LANGUAGES, s -> s.exclamationLanguage, (s, v) -> s.exclamationLanguage = v);
@@ -82,13 +99,27 @@ public final class PowerModeConfigurable implements Configurable {
         return FormBuilder.createFormBuilder()
                 .addComponent(enabled)
                 .addComponent(terminal)
+                .addComponent(new TitledSeparator("파티클"))
+                .addComponent(new Preview(this::draft, pictureNote))
                 .addComponent(particles)
-                .addLabeledComponent("파티클 모양:", shape)
+                .addLabeledComponent("모양:", shape)
                 .addLabeledComponent("그림 파일이나 폴더:", image)
-                .addLabeledComponent("파티클 색:", color)
+                .addComponentToRightColumn(pictureNote)
+                .addLabeledComponent("색:", color)
                 .addComponent(keyEffects)
+                .addLabeledComponent("키 하나에 튀는 수 (네모·별·하트):", left(count))
+                .addLabeledComponent("크기:", left(size))
+                .addLabeledComponent("중력 (네모·별·하트·그림):", left(gravity))
+                .addLabeledComponent("동시에 떠 있는 최대 수:", left(max))
+                .addComponent(new TitledSeparator("화면 흔들림"))
                 .addComponent(shake)
+                .addLabeledComponent("흔들리기 시작하는 콤보 (0 = 늘):", left(shakeFrom))
+                .addLabeledComponent("세기 (px):", left(intensity))
+                .addLabeledComponent("한 번 흔들리는 시간 (밀리초):", left(duration))
+                .addComponent(new TitledSeparator("콤보"))
                 .addLabeledComponent("콤보 표시:", display)
+                .addLabeledComponent("콤보가 끝나는 시간 (초, 0 = 안 끝남):", left(timeout))
+                .addLabeledComponent("파티클·흔들림을 시작할 콤보:", left(threshold))
                 .addLabeledComponent("50·100·200… 콤보 연출:", milestone)
                 .addComponent(exclamations)
                 .addLabeledComponent("감탄사 언어:", language)
@@ -115,6 +146,29 @@ public final class PowerModeConfigurable implements Configurable {
         });
         items.add(new Item<>(box::getItem, saved, box::setItem, save));
         return box;
+    }
+
+    private JSpinner number(Number value, Comparable<?> min, Comparable<?> max, Number step,
+                            Function<PowerModeSettings, Number> saved, BiConsumer<PowerModeSettings, Number> save) {
+        JSpinner box = new JSpinner(new SpinnerNumberModel(value, min, max, step));
+        JFormattedTextField field = ((JSpinner.DefaultEditor) box.getEditor()).getTextField();
+        ((DefaultFormatter) field.getFormatter()).setCommitsOnValidEdit(true);   // 타이핑하는 대로 값이 되게. 아니면 칸을 벗어나야 바뀐다
+        items.add(new Item<>(() -> (Number) box.getValue(), saved, box::setValue, save));
+        return box;
+    }
+
+    /** 숫자 칸이 화면 폭만큼 늘어나지 않게 왼쪽에 붙인다 */
+    private static JPanel left(JComponent c) {
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.add(c, BorderLayout.WEST);
+        return panel;
+    }
+
+    /** 화면에 보이는 값 그대로의 설정(아직 저장하지 않은 것) */
+    private PowerModeSettings draft() {
+        PowerModeSettings s = new PowerModeSettings();
+        items.forEach(i -> i.apply(s));
+        return s;
     }
 
     private static Map<String, String> names(String... pairs) {

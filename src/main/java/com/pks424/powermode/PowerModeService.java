@@ -46,9 +46,7 @@ import java.util.function.Supplier;
  */
 @Service
 public final class PowerModeService implements Disposable {
-    private static final int FRAME_MS = 16, COMBO_TIMEOUT_MS = 10_000;
-    private static final int SHAKE_MS = 90, SHAKE_FROM = 30, SHAKE_FULL = 100;   // 콤보 30 부터 흔들리고 100 에서 가장 세다
-    private static final double SHAKE_PX = 3;
+    private static final int FRAME_MS = 16, SHAKE_FULL = 100;   // 콤보 100 에서 가장 세게 흔들린다
     private static final String AIR_PROMPT = "com.intellij.air.frontend.prompt.AirPromptEditorTextField";   // JetBrains Air 입력칸. Air 가 없어도 돌도록 이름으로만 알아본다
     private static final String TAB_PANEL = "com.intellij.openapi.fileEditor.impl.EditorCompositePanel";   // 편집기 탭 하나의 화면 전체
     private static final int PROMPT_SPILL = 60;   // 파티클이 입력칸 밖으로 튈 여유
@@ -105,17 +103,14 @@ public final class PowerModeService implements Disposable {
         comboView.key(key, combo, font, target.getColorsScheme().getDefaultForeground(), now);
         Point caret = terminal != null ? terminal.get() : target.visualPositionToXY(target.getCaretModel().getVisualPosition());
         caret = SwingUtilities.convertPoint(target.getContentComponent(), caret, particles);
-        if (settings.particles && particles.getParent() != null) {
+        boolean active = combo >= settings.activationThreshold;
+        if (active && settings.particles && particles.getParent() != null) {
             Color color = settings.syntaxColor && terminal == null && !isPrompt(target) ? syntaxColor(target) : null;
-            ParticleLayer.Kind kind = !settings.keyEffects ? ParticleLayer.Kind.NORMAL : switch (key) {
-                case "Enter" -> ParticleLayer.Kind.BIG;
-                case "Backspace" -> ParticleLayer.Kind.SUCK;
-                default -> ParticleLayer.Kind.NORMAL;
-            };
-            particles.burst(caret.x, caret.y + target.getLineHeight() * 0.7, settings.particleShape, kind, text, color, pictures, now);
+            particles.burst(caret.x, caret.y + target.getLineHeight() * 0.7, settings, ParticleLayer.Kind.of(key, settings.keyEffects),
+                    text, color, pictures, now);
         }
         if (comboView.getParent() != null) showCaptions(settings, combo, caret, now);
-        if (settings.shake) startShake(target.getComponent(), combo, now);
+        if (active) startShake(settings, target.getComponent(), combo, now);
         linger.stop();
         frames.start();
     }
@@ -147,7 +142,7 @@ public final class PowerModeService implements Disposable {
         double now = now(), k = JBUIScale.scale(1f);
         attach(target);
         particles.show(Caption.stamp(particles.getWidth() / k / 2, particles.getHeight() / k / 2, now));
-        if (settings.shake) startShake(target.getComponent(), comboView.combo(), now);
+        startShake(settings, target.getComponent(), comboView.combo(), now);
         frames.start();
     }
 
@@ -186,7 +181,7 @@ public final class PowerModeService implements Disposable {
         PowerModeSettings s = PowerModeSettings.get();
         if (comboView == null) {
             lastCharacter = s.character.equals("random") ? randomCharacter() : s.character;
-            comboView = new ComboView(s.showCombo && s.showCharacter ? lastCharacter : null, COMBO_TIMEOUT_MS);
+            comboView = new ComboView(s.showCombo && s.showCharacter ? lastCharacter : null, s.comboTimeout * 1000.0);
         }
         if (pictures == null) {
             pictures = List.of();
@@ -298,15 +293,17 @@ public final class PowerModeService implements Disposable {
     }
 
     // ---------- 흔들림 ----------
-    private void startShake(JComponent c, int combo, double now) {
-        if (combo < SHAKE_FROM) return;
+    /** 시작 콤보에서 0.3배로 흔들리기 시작해 콤보 100(시작 콤보가 더 크면 그 콤보)에서 설정한 세기가 된다 */
+    private void startShake(PowerModeSettings s, JComponent c, int combo, double now) {
+        if (!s.shake || combo < s.shakeFrom) return;
         if (shaken != c) stopShake();
         if (shaken == null) {
             shaken = c;
             shakeBase = shakePlaced = c.getLocation();
         }
-        shakeAmp = SHAKE_PX * Math.min(1, 0.3 + 0.7 * (combo - SHAKE_FROM) / (SHAKE_FULL - SHAKE_FROM));
-        shakeUntil = now + SHAKE_MS;
+        boolean full = s.shakeFrom == 0 || combo >= Math.max(SHAKE_FULL, s.shakeFrom);
+        shakeAmp = s.shakeIntensity * (full ? 1 : 0.3 + 0.7 * (combo - s.shakeFrom) / (SHAKE_FULL - s.shakeFrom));
+        shakeUntil = now + s.shakeDuration;
     }
 
     private boolean stepShake(double now) {

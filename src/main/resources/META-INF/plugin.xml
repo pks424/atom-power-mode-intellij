@@ -3,10 +3,11 @@
     <name>Atom Power Mode</name>
     <vendor url="https://github.com/pks424">pks424</vendor>
     <description><![CDATA[
-        <p>Typing effects for the editor, the terminal and JetBrains Air: a combo counter with dancing pixel-art characters, particles from the caret and a gentle screen shake.</p>
-        <p>타자를 치면 도트 캐릭터가 콤보에 맞춰 춤추고, 커서에서 파티클이 튀고, 몰아 치면 화면이 살짝 흔들립니다. 터미널(Claude Code 포함)과 JetBrains Air 에서도 됩니다.</p>
+        <p>Typing effects for the editor, the terminal and JetBrains Air: a combo counter with dancing pixel-art characters, particles from the caret in 12 shapes or your own pictures and a gentle screen shake. Key effects, exclamations and combo milestones can be turned on in the settings.</p>
+        <p>타자를 치면 도트 캐릭터가 콤보에 맞춰 춤추고, 커서에서 파티클이 튀고, 몰아 치면 화면이 살짝 흔들립니다. 파티클 모양은 벚꽃·불꽃놀이·내 그림 등에서 고르고, 키 효과·감탄사·콤보 연출은 설정에서 켭니다. 터미널(Claude Code 포함)과 JetBrains Air 에서도 됩니다.</p>
     ]]></description>
     <change-notes><![CDATA[
+        <p><b>0.4.0</b> 13 particle shapes including your own pictures, syntax colors, key effects (Enter, Backspace, save), exclamations, combo milestones, a random character, and settings for particle count, size, gravity, shake and combo time with a live preview. The look stays the same until you change the settings. 파티클 모양 13가지(내 그림 포함), 문법 색, 키 효과(Enter·Backspace·저장), 감탄사, 콤보 연출, 랜덤 캐릭터를 더했습니다. 파티클 수·크기·중력, 흔들림, 콤보 시간을 미리보기를 보며 바꿀 수 있습니다. 설정을 바꾸기 전에는 지금 모습 그대로입니다.</p>
         <p><b>0.3.0</b> Works in the terminal, including command-line agents such as Claude Code. You can turn it off in the settings. In JetBrains Air the character now sits at the top right of the tab. 터미널에서도 콤보와 파티클이 나옵니다(설정에서 끌 수 있습니다). JetBrains Air 에서 캐릭터 자리를 탭 오른쪽 위로 옮겼습니다.</p>
         <p><b>0.2.0</b> Works in the JetBrains Air prompt too. JetBrains Air 대화 입력창에서도 콤보와 파티클이 나옵니다.</p>
         <p><b>0.1.0</b> First release.</p>

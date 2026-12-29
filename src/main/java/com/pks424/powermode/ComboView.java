@@ -17,7 +17,7 @@ final class ComboView extends JComponent {
     private static final double POP_MS = 110, FADE_MS = 1000;
     private static final double PET_LINGER_MS = 5 * 60 * 1000;   // 콤보가 끝난 캐릭터는 이만큼 졸다가 사라진다
 
-    private final double timeoutMs;
+    private final double timeoutMs;   // 0 이면 콤보가 끝나지 않는다
     private Pet pet;               // 숫자 모드면 null
     private int combo;
     private double lastKey, now;
@@ -26,7 +26,7 @@ final class ComboView extends JComponent {
     /** character 가 null 이면 숫자 모드 */
     ComboView(String character, double timeoutMs) {
         this.timeoutMs = timeoutMs;
-        if (character != null) pet = new Pet(character, timeoutMs);
+        if (character != null) pet = new Pet(character, timeoutMs > 0 ? timeoutMs : 10_000);
         setSize(getPreferredSize());
         setVisible(false);   // 첫 키에 나타난다
     }
@@ -58,15 +58,15 @@ final class ComboView extends JComponent {
         this.now = now;
         boolean moving = pet != null && pet.step(now);
         boolean comboOn = combo > 0;
-        if (comboOn && now - lastKey >= timeoutMs) combo = 0;
+        if (timeoutMs > 0 && now - lastKey >= timeoutMs) combo = 0;
         boolean fading = pet != null && lingerLeft(now) <= 0 && isVisible();
         if (fading && lingerLeft(now) <= -FADE_MS || pet == null && combo == 0) setVisible(false);
         if (moving || comboOn || fading) repaint();
-        return moving || combo > 0 || fading && isVisible();
+        return moving || combo > 0 && now - lastKey < Math.max(timeoutMs, POP_MS) || fading && isVisible();
     }
 
     /** 졸던 캐릭터가 흐려지기 시작할 때까지 남은 시간(밀리초). 숫자 모드는 콤보와 함께 바로 사라진다 */
-    double lingerLeft(double now) { return lastKey + timeoutMs + PET_LINGER_MS - now; }
+    double lingerLeft(double now) { return timeoutMs == 0 ? Double.MAX_VALUE : lastKey + timeoutMs + PET_LINGER_MS - now; }
 
     /** 캐릭터가 화면에 남아 졸고 있는가 */
     boolean isLingering() { return pet != null && combo == 0 && isVisible(); }
@@ -109,7 +109,7 @@ final class ComboView extends JComponent {
     private void paintNumber(Graphics2D g) {
         Color color = color(combo);
         double pop = 1 + 0.35 * Math.pow(1 - Math.min(1, (now - lastKey) / POP_MS), 2);
-        double left = Math.max(0, 1 - (now - lastKey) / timeoutMs);
+        double left = timeoutMs == 0 ? 1 : Math.max(0, 1 - (now - lastKey) / timeoutMs);
         Font number = getFont().deriveFont(Font.BOLD, JBUIScale.scale(pet == null ? 48f : 14f));
         Font label = getFont().deriveFont(Font.PLAIN, JBUIScale.scale(pet == null ? 11f : 9f));
         FontMetrics nm = g.getFontMetrics(number), lm = g.getFontMetrics(label);

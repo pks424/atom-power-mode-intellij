@@ -14,18 +14,24 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
-/** 편집기 위에 겹치는 투명한 층. 커서에서 튀는 입자를 만들고 움직이고 그린다. 글씨 연출(Caption)도 여기에 얹는다. 수치는 VS Code판 기본값과 같다 */
+/** 편집기 위에 겹치는 투명한 층. 커서에서 튀는 입자를 만들고 움직이고 그린다. 글씨 연출(Caption)도 여기에 얹는다. */
 final class ParticleLayer extends JComponent {
     /** 튀는 방식: 보통 · Enter 폭죽 · Backspace 빨려 들기 */
-    enum Kind { NORMAL, BIG, SUCK }
+    enum Kind {
+        NORMAL, BIG, SUCK;
 
-    private static final int COUNT = 12, MAX = 500;
-    private static final double SIZE = 3.5, GRAVITY = 0.12, STEP_MS = 1000.0 / 60;
+        static Kind of(String key, boolean keyEffects) {
+            return !keyEffects ? NORMAL : key.equals("Enter") ? BIG : key.equals("Backspace") ? SUCK : NORMAL;
+        }
+    }
+
+    private static final double STEP_MS = 1000.0 / 60;
 
     private final List<Particle> particles = new ArrayList<>();
     private final List<Caption> captions = new ArrayList<>();
     private Rectangle painted;      // 지난 프레임에 그린 자리(지워야 할 곳)
     private double hue, clock, now;
+    private int max;                // 동시에 떠 있을 수 있는 입자 수
 
     /** 마우스는 아래 편집기로 그대로 지나가게 한다 */
     @Override
@@ -35,14 +41,16 @@ final class ParticleLayer extends JComponent {
      * 입자를 튀긴다. (px, py) 는 이 층 안의 좌표.
      * text 는 방금 친 글자(없으면 null), color 가 null 이면 무지개색, pictures 는 「내 그림」 모양일 때 쓸 그림들
      */
-    void burst(double px, double py, String shape, Kind kind, String text, Color color, List<BufferedImage> pictures, double now) {
+    void burst(double px, double py, PowerModeSettings s, Kind kind, String text, Color color, List<BufferedImage> pictures, double now) {
         if (particles.isEmpty()) clock = now;
+        max = s.maxParticles;
+        String shape = s.particleShape;
         hue = (hue + 17) % 360;
         double k = JBUIScale.scale(1f), x = px / k, y = py / k;
         Supplier<Color> colors = color != null ? () -> color : () -> hsl(hue + Math.random() * 360, 0.9, 0.62);
         Effects.Effect effect = Effects.ALL.get(shape);
         if (effect != null) {
-            Effects.Origin from = new Effects.Origin(x, y, kind == Kind.BIG, SIZE / 4, text, colors.get());
+            Effects.Origin from = new Effects.Origin(x, y, kind == Kind.BIG, s.particleSize / 4, text, colors.get());
             int count = kind == Kind.SUCK ? 6 : kind == Kind.BIG ? effect.bigCount() : effect.count();
             for (int i = 0; i < count; i++) {
                 boolean ember = kind == Kind.SUCK && shape.equals("fireworks");   // 로켓은 빨려 들면 이상해서 불티로 바꾼다
@@ -52,17 +60,17 @@ final class ParticleLayer extends JComponent {
         }
         boolean big = kind == Kind.BIG, image = shape.equals("image") && !pictures.isEmpty();   // 그림을 하나도 못 읽었으면 네모
         // 그림은 크고 눈에 띄어서 여러 장이면 어지럽다: 키 하나에 1장, Enter 폭죽만 3장
-        int count = image ? big ? 3 : 1 : (int) Math.max(1, Math.round(COUNT * (big ? 3 : 1) * (0.5 + Math.random())));
+        int count = image ? big ? 3 : 1 : (int) Math.max(1, Math.round(s.particleCount * (big ? 3 : 1) * (0.5 + Math.random())));
         for (int i = 0; i < count; i++) {
-            add(image ? new Particle.Picture(pictures.get((int) (Math.random() * pictures.size())), x, y, SIZE, GRAVITY, big)
+            add(image ? new Particle.Picture(pictures.get((int) (Math.random() * pictures.size())), x, y, s.particleSize, s.gravity, big)
                     : new Particle.Solid(shape.equals("star") ? Particle.STAR : shape.equals("heart") ? Particle.HEART : null,
-                    colors.get(), x, y, SIZE, GRAVITY, big), kind, x, y);
+                    colors.get(), x, y, s.particleSize, s.gravity, big), kind, x, y);
         }
     }
 
     private void add(Particle p, Kind kind, double x, double y) {
         if (kind == Kind.SUCK) p.suckInto(x, y);
-        if (particles.size() >= MAX) particles.remove(0);
+        if (particles.size() >= max) particles.remove(0);
         particles.add(p);
     }
 
@@ -81,7 +89,7 @@ final class ParticleLayer extends JComponent {
             }
             List<Particle> born = new ArrayList<>();   // 움직이는 도중에 생긴 입자(터진 불꽃 등)
             particles.removeIf(p -> !p.step(getHeight() / k, born::add));
-            particles.addAll(born.subList(0, Math.max(0, Math.min(born.size(), MAX - particles.size()))));
+            particles.addAll(born.subList(0, Math.max(0, Math.min(born.size(), max - particles.size()))));
         }
         Rectangle area = null;
         for (Particle p : particles) {
