@@ -36,6 +36,7 @@ import java.awt.event.HierarchyListener;
 import java.awt.event.InputMethodEvent;
 import java.awt.image.BufferedImage;
 import java.text.AttributedCharacterIterator;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -55,8 +56,9 @@ public final class PowerModeService implements Disposable {
     static final Key<Supplier<Point>> TERMINAL_CARET = Key.create("atom.power.mode.terminal.caret");
 
     private final ParticleLayer particles = new ParticleLayer();
-    private ComboView comboView;               // 설정이 바뀌면 버리고 다시 만든다
-    private List<BufferedImage> pictures = List.of();   // 「내 그림」 모양일 때 튈 그림들
+    private ComboView comboView;               // 설정이 바뀌거나 화면에서 사라지면 버리고 다시 만든다
+    private String lastCharacter;              // 랜덤일 때 같은 캐릭터가 잇달아 나오지 않게
+    private List<BufferedImage> pictures;      // 「내 그림」 모양일 때 튈 그림들. null 이면 아직 안 읽었다
     private Editor editor;                     // 지금 층이 올라가 있는 편집기
     private final Timer frames = new Timer(FRAME_MS, e -> frame());
     private final Timer linger = new Timer(0, e -> frames.start());   // 졸던 캐릭터를 사라지게 할 때 깨운다
@@ -100,17 +102,52 @@ public final class PowerModeService implements Disposable {
         attach(target);
         int combo = comboView.combo() + 1;
         Font font = target.getColorsScheme().getFont(EditorFontType.BOLD);
-        comboView.setVisible(true);
         comboView.key(key, combo, font, target.getColorsScheme().getDefaultForeground(), now);
+        Point caret = terminal != null ? terminal.get() : target.visualPositionToXY(target.getCaretModel().getVisualPosition());
+        caret = SwingUtilities.convertPoint(target.getContentComponent(), caret, particles);
         if (settings.particles && particles.getParent() != null) {
-            Point caret = terminal != null ? terminal.get() : target.visualPositionToXY(target.getCaretModel().getVisualPosition());
-            caret.y += (int) (target.getLineHeight() * 0.7);
-            caret = SwingUtilities.convertPoint(target.getContentComponent(), caret, particles);
             Color color = settings.syntaxColor && terminal == null && !isPrompt(target) ? syntaxColor(target) : null;
-            particles.burst(caret.x, caret.y, settings.particleShape, ParticleLayer.Kind.NORMAL, text, color, pictures, now);
+            ParticleLayer.Kind kind = !settings.keyEffects ? ParticleLayer.Kind.NORMAL : switch (key) {
+                case "Enter" -> ParticleLayer.Kind.BIG;
+                case "Backspace" -> ParticleLayer.Kind.SUCK;
+                default -> ParticleLayer.Kind.NORMAL;
+            };
+            particles.burst(caret.x, caret.y + target.getLineHeight() * 0.7, settings.particleShape, kind, text, color, pictures, now);
         }
-        if (settings.shake && combo >= SHAKE_FROM) startShake(target.getComponent(), combo, now);
+        if (comboView.getParent() != null) showCaptions(settings, combo, caret, now);
+        if (settings.shake) startShake(target.getComponent(), combo, now);
         linger.stop();
+        frames.start();
+    }
+
+    /** 콤보 고비면 고비 연출, 아니면 10단위마다 감탄사 */
+    private void showCaptions(PowerModeSettings s, int combo, Point caret, double now) {
+        double k = JBUIScale.scale(1f);
+        int width = (int) (particles.getWidth() / k), height = (int) (particles.getHeight() / k);
+        Color color = ComboView.color(combo);
+        String word = s.exclamations ? Caption.word(s.exclamationStyle, s.exclamationLanguage) : "";
+        if (ComboView.isMilestone(combo) && s.milestoneEffect.equals("full")) {
+            particles.show(Caption.flash(color, width, height, now));
+            particles.show(Caption.big(combo, word, color, width, height, now));
+        } else if (ComboView.isMilestone(combo) && s.milestoneEffect.equals("subtle")) {
+            Rectangle r = SwingUtilities.convertRectangle(comboView.getParent(), comboView.getBounds(), particles);
+            boolean below = r.y + r.height + 60 * k < particles.getHeight();   // 터미널처럼 낮은 화면이면 콤보 왼쪽에 띄운다
+            particles.show(Caption.subtle(combo, word, color, (below ? r.x + r.width : r.x) / k,
+                    below ? (r.y + r.height) / k + 8 : height / 2.0 - 20, now));
+        } else if (!word.isEmpty() && combo % 10 == 0) {
+            particles.show(Caption.exclaim(word, color, caret.x / k, caret.y / k, width, now));
+        }
+    }
+
+    /** 저장한 직후: 코드 편집기 가운데에 도장을 찍는다. 콤보는 세지 않는다 */
+    void saved(Editor target) {
+        PowerModeSettings settings = PowerModeSettings.get();
+        if (!settings.enabled || !settings.keyEffects || target == null || target.isDisposed()
+                || target.isViewer() || target.getEditorKind() != EditorKind.MAIN_EDITOR) return;
+        double now = now(), k = JBUIScale.scale(1f);
+        attach(target);
+        particles.show(Caption.stamp(particles.getWidth() / k / 2, particles.getHeight() / k / 2, now));
+        if (settings.shake) startShake(target.getComponent(), comboView.combo(), now);
         frames.start();
     }
 
@@ -146,9 +183,13 @@ public final class PowerModeService implements Disposable {
     }
 
     private void attach(Editor target) {
+        PowerModeSettings s = PowerModeSettings.get();
         if (comboView == null) {
-            PowerModeSettings s = PowerModeSettings.get();
-            comboView = new ComboView(s.showCharacter ? s.character : null, COMBO_TIMEOUT_MS);
+            lastCharacter = s.character.equals("random") ? randomCharacter() : s.character;
+            comboView = new ComboView(s.showCombo && s.showCharacter ? lastCharacter : null, COMBO_TIMEOUT_MS);
+        }
+        if (pictures == null) {
+            pictures = List.of();
             if (s.particleShape.equals("image")) loadPictures(s.particleImage);
         }
         if (editor != target) {
@@ -159,6 +200,13 @@ public final class PowerModeService implements Disposable {
             editor.getComponent().addHierarchyBoundsListener(onMoved);
         }
         place();
+    }
+
+    /** 직전 캐릭터를 뺀 나머지에서 하나 */
+    private String randomCharacter() {
+        List<String> ids = new ArrayList<>(Pet.ALL.keySet());
+        ids.remove(lastCharacter);
+        return ids.get((int) (Math.random() * ids.size()));
     }
 
     private void loadPictures(String path) {
@@ -210,7 +258,7 @@ public final class PowerModeService implements Disposable {
             r = screen != null ? screen : new Rectangle(r.x - spill, r.y - spill, r.width + 2 * spill, r.height + 2 * spill).intersection(new Rectangle(panes.getSize()));
         }
         particles.setBounds(r);
-        if (screen == null) {   // 탭이 아닌 작은 팝업 입력창에는 앉힐 자리가 없다
+        if (screen == null || !PowerModeSettings.get().showCombo) {   // 탭이 아닌 작은 팝업 입력창에는 앉힐 자리가 없다
             remove(comboView);
             return;
         }
@@ -241,12 +289,17 @@ public final class PowerModeService implements Disposable {
                 linger.setInitialDelay((int) Math.max(1, comboView.lingerLeft(now)));
                 linger.restart();
             }
+            if (!comboView.isVisible()) {   // 사라졌으면 버린다. 랜덤이면 다음에는 다른 캐릭터가 나온다
+                remove(comboView);
+                comboView = null;
+            }
         }
         if (!busy) frames.stop();
     }
 
     // ---------- 흔들림 ----------
     private void startShake(JComponent c, int combo, double now) {
+        if (combo < SHAKE_FROM) return;
         if (shaken != c) stopShake();
         if (shaken == null) {
             shaken = c;
@@ -289,6 +342,7 @@ public final class PowerModeService implements Disposable {
         linger.stop();
         detach();
         comboView = null;
+        pictures = null;
     }
 
     void editorClosed(Editor closed) {

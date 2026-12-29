@@ -31,8 +31,10 @@ public final class PowerModeListener implements AnActionListener, EditorFactoryL
     @Override
     public void afterActionPerformed(AnAction action, AnActionEvent event, AnActionResult result) {
         String id = ActionManager.getInstance().getId(action);
-        String key = id == null ? null : KEYS.get(id);
-        if (key != null && result.isPerformed()) PowerModeService.get().typed(event.getData(CommonDataKeys.EDITOR), key);
+        if (id == null || !result.isPerformed()) return;
+        if (id.equals("SaveAll") || id.equals("SaveDocument")) PowerModeService.get().saved(event.getData(CommonDataKeys.EDITOR));
+        String key = KEYS.get(id);
+        if (key != null) PowerModeService.get().typed(event.getData(CommonDataKeys.EDITOR), key);
     }
 
     @Override

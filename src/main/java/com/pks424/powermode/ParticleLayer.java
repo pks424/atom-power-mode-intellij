@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
-/** 편집기 위에 겹치는 투명한 층. 커서에서 튀는 입자를 만들고 움직이고 그린다. 수치는 VS Code판 기본값과 같다 */
+/** 편집기 위에 겹치는 투명한 층. 커서에서 튀는 입자를 만들고 움직이고 그린다. 글씨 연출(Caption)도 여기에 얹는다. 수치는 VS Code판 기본값과 같다 */
 final class ParticleLayer extends JComponent {
     /** 튀는 방식: 보통 · Enter 폭죽 · Backspace 빨려 들기 */
     enum Kind { NORMAL, BIG, SUCK }
@@ -23,8 +23,9 @@ final class ParticleLayer extends JComponent {
     private static final double SIZE = 3.5, GRAVITY = 0.12, STEP_MS = 1000.0 / 60;
 
     private final List<Particle> particles = new ArrayList<>();
+    private final List<Caption> captions = new ArrayList<>();
     private Rectangle painted;      // 지난 프레임에 그린 자리(지워야 할 곳)
-    private double hue, clock;
+    private double hue, clock, now;
 
     /** 마우스는 아래 편집기로 그대로 지나가게 한다 */
     @Override
@@ -65,9 +66,13 @@ final class ParticleLayer extends JComponent {
         particles.add(p);
     }
 
-    /** 흐른 시간만큼 움직이고 다시 그릴 자리를 알린다. 남은 입자가 없으면 false */
+    void show(Caption caption) { captions.add(caption); }
+
+    /** 흐른 시간만큼 움직이고 다시 그릴 자리를 알린다. 남은 것이 없으면 false */
     boolean step(double now) {
-        if (particles.isEmpty() && painted == null) return false;
+        this.now = now;
+        captions.removeIf(c -> c.isOver(now));
+        if (particles.isEmpty() && captions.isEmpty() && painted == null) return false;
         double k = JBUIScale.scale(1f);
         for (int n = 0; clock + STEP_MS <= now; clock += STEP_MS) {
             if (++n > 6) {   // 화면이 잠깐 멈췄으면 밀린 만큼 다 따라잡지 않는다
@@ -84,6 +89,11 @@ final class ParticleLayer extends JComponent {
             Rectangle one = new Rectangle((int) (p.x * k) - r, (int) (p.y * k) - r, 2 * r, 2 * r);
             if (area == null) area = one; else area.add(one);
         }
+        for (Caption c : captions) {
+            Rectangle a = c.area();
+            Rectangle one = new Rectangle((int) (a.x * k), (int) (a.y * k), (int) (a.width * k) + 2, (int) (a.height * k) + 2);
+            if (area == null) area = one; else area.add(one);
+        }
         if (painted != null) repaint(painted);
         if (area != null) repaint(area);
         painted = area;
@@ -92,6 +102,7 @@ final class ParticleLayer extends JComponent {
 
     void clear() {
         particles.clear();
+        captions.clear();
         painted = null;
         repaint();
     }
@@ -99,17 +110,24 @@ final class ParticleLayer extends JComponent {
     @Override
     protected void paintComponent(Graphics g0) {
         double k = JBUIScale.scale(1f);
+        Graphics2D all = (Graphics2D) g0.create();
+        all.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        all.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+        all.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        all.scale(k, k);
         for (Particle p : particles) {
-            Graphics2D g = (Graphics2D) g0.create();
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
-            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            Graphics2D g = (Graphics2D) all.create();
             g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (float) p.alpha));
-            g.scale(k, k);
             g.translate(p.x, p.y);
             p.paint(g);
             g.dispose();
         }
+        for (Caption c : captions) {
+            Graphics2D g = (Graphics2D) all.create();
+            c.paint(g, now);
+            g.dispose();
+        }
+        all.dispose();
     }
 
     /** CSS 의 hsl() 과 같은 색. h 는 도(360 을 넘어도 됨), s·l 은 0~1 */

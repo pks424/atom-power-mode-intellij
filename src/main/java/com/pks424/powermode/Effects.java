@@ -45,13 +45,13 @@ final class Effects {
 
     private static <T> T pick(List<T> list) { return list.get((int) (Math.random() * list.size())); }
 
-    private static Color alpha(Color c, double a) {
+    static Color alpha(Color c, double a) {
         return new Color(c.getRed(), c.getGreen(), c.getBlue(), (int) Math.round(255 * Math.max(0, Math.min(1, a))));
     }
 
     private static Shape circle(double r) { return new Ellipse2D.Double(-r, -r, 2 * r, 2 * r); }
 
-    private static BasicStroke round(double width) {
+    static BasicStroke round(double width) {
         return new BasicStroke((float) width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
     }
 
@@ -383,18 +383,20 @@ final class Effects {
         }
 
         @Override
-        void paint(Graphics2D g) { paintGlowing(g, text, Font.BOLD, size, color, 6); }
+        void paint(Graphics2D g) { paintGlowing(g, text, font(Font.BOLD, size), color, 6); }
     }
 
+    /** Dialog 는 한글·일본어·중국어를 모두 그린다 */
+    static Font font(int style, double size) { return new Font(Font.DIALOG, style, 1).deriveFont((float) size); }
+
     /** 원점을 가운데로 하는 빛나는 글씨. glow 는 번지는 폭 */
-    static void paintGlowing(Graphics2D g, String text, int style, double size, Color color, double glow) {
-        Font font = new Font(Font.DIALOG, style, 1).deriveFont((float) size);   // Dialog 는 한글·일본어·중국어를 모두 그린다
+    static void paintGlowing(Graphics2D g, String text, Font font, Color color, double glow) {
         Shape outline = new TextLayout(text, font, g.getFontRenderContext()).getOutline(null);
         Rectangle2D box = outline.getBounds2D();
         g.translate(-box.getCenterX(), -box.getCenterY());
-        g.setColor(alpha(color, 0.12));
-        for (double w = glow * 2; w > 1; w /= 2) {
-            g.setStroke(round(w));
+        g.setColor(alpha(color, 0.05));
+        for (int i = 8; i > 0; i--) {
+            g.setStroke(round(glow * i / 4));
             g.draw(outline);
         }
         g.setColor(color);

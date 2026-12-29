@@ -28,6 +28,7 @@ final class ComboView extends JComponent {
         this.timeoutMs = timeoutMs;
         if (character != null) pet = new Pet(character, timeoutMs);
         setSize(getPreferredSize());
+        setVisible(false);   // 첫 키에 나타난다
     }
 
     @Override
@@ -48,6 +49,7 @@ final class ComboView extends JComponent {
         this.lastKey = this.now = now;
         setFont(font);
         if (pet != null) pet.key(key, combo, isMilestone(combo), now);
+        setVisible(true);
         repaint();
     }
 
@@ -100,9 +102,12 @@ final class ComboView extends JComponent {
         g.drawImage(img, 0, 0, null);
     }
 
-    /** 숫자는 누를 때마다 살짝 튀고, 아래 막대는 콤보가 끊길 때까지 줄어든다. 색은 파랑 → 빨강으로 달아오른다 */
+    /** 콤보가 쌓일수록 파랑 → 빨강으로 달아오르는 색 */
+    static Color color(int combo) { return ParticleLayer.hsl(Math.max(0, 200 - combo * 2), 0.85, 0.60); }
+
+    /** 숫자는 누를 때마다 살짝 튀고, 아래 막대는 콤보가 끊길 때까지 줄어든다 */
     private void paintNumber(Graphics2D g) {
-        Color color = ParticleLayer.hsl(Math.max(0, 200 - combo * 2), 0.85, 0.60);
+        Color color = color(combo);
         double pop = 1 + 0.35 * Math.pow(1 - Math.min(1, (now - lastKey) / POP_MS), 2);
         double left = Math.max(0, 1 - (now - lastKey) / timeoutMs);
         Font number = getFont().deriveFont(Font.BOLD, JBUIScale.scale(pet == null ? 48f : 14f));
