@@ -1,7 +1,9 @@
 package com.pks424.powermode;
 
 import com.intellij.openapi.Disposable;
+import com.intellij.openapi.application.Application;
 import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.components.Service;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.editor.EditorFactory;
@@ -9,6 +11,8 @@ import com.intellij.openapi.editor.EditorKind;
 import com.intellij.openapi.editor.colors.EditorFontType;
 import com.intellij.openapi.editor.event.VisibleAreaListener;
 import com.intellij.openapi.editor.ex.EditorEx;
+import com.intellij.openapi.editor.highlighter.HighlighterIterator;
+import com.intellij.openapi.util.Computable;
 import com.intellij.openapi.util.Key;
 import com.intellij.ui.scale.JBUIScale;
 
@@ -19,6 +23,7 @@ import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import java.awt.AWTEvent;
+import java.awt.Color;
 import java.awt.Container;
 import java.awt.Font;
 import java.awt.Point;
@@ -29,7 +34,9 @@ import java.awt.event.HierarchyBoundsListener;
 import java.awt.event.HierarchyEvent;
 import java.awt.event.HierarchyListener;
 import java.awt.event.InputMethodEvent;
+import java.awt.image.BufferedImage;
 import java.text.AttributedCharacterIterator;
+import java.util.List;
 import java.util.function.Supplier;
 
 /**
@@ -49,6 +56,7 @@ public final class PowerModeService implements Disposable {
 
     private final ParticleLayer particles = new ParticleLayer();
     private ComboView comboView;               // 설정이 바뀌면 버리고 다시 만든다
+    private List<BufferedImage> pictures = List.of();   // 「내 그림」 모양일 때 튈 그림들
     private Editor editor;                     // 지금 층이 올라가 있는 편집기
     private final Timer frames = new Timer(FRAME_MS, e -> frame());
     private final Timer linger = new Timer(0, e -> frames.start());   // 졸던 캐릭터를 사라지게 할 때 깨운다
@@ -79,7 +87,10 @@ public final class PowerModeService implements Disposable {
 
     // ---------- 입력 ----------
     /** 편집기에 키 하나가 들어간 직후. key 는 Enter·Backspace 또는 그 밖의 아무 이름 */
-    void typed(Editor target, String key) {
+    void typed(Editor target, String key) { typed(target, key, null); }
+
+    /** text 는 방금 친 글자. 글자를 띄우는 효과에만 쓰고, 모르면 null */
+    void typed(Editor target, String key, String text) {
         PowerModeSettings settings = PowerModeSettings.get();
         if (!settings.enabled || target == null || target.isDisposed()) return;
         Supplier<Point> terminal = target.getUserData(TERMINAL_CARET);
@@ -95,11 +106,21 @@ public final class PowerModeService implements Disposable {
             Point caret = terminal != null ? terminal.get() : target.visualPositionToXY(target.getCaretModel().getVisualPosition());
             caret.y += (int) (target.getLineHeight() * 0.7);
             caret = SwingUtilities.convertPoint(target.getContentComponent(), caret, particles);
-            particles.burst(caret.x, caret.y, now);
+            Color color = settings.syntaxColor && terminal == null && !isPrompt(target) ? syntaxColor(target) : null;
+            particles.burst(caret.x, caret.y, settings.particleShape, ParticleLayer.Kind.NORMAL, text, color, pictures, now);
         }
         if (settings.shake && combo >= SHAKE_FROM) startShake(target.getComponent(), combo, now);
         linger.stop();
         frames.start();
+    }
+
+    /** 커서 바로 앞 글자의 문법 색 */
+    private static Color syntaxColor(Editor e) {
+        return ApplicationManager.getApplication().runReadAction((Computable<Color>) () -> {
+            HighlighterIterator at = ((EditorEx) e).getHighlighter().createIterator(Math.max(0, e.getCaretModel().getOffset() - 1));
+            Color color = at.atEnd() ? null : at.getTextAttributes().getForegroundColor();
+            return color != null ? color : e.getColorsScheme().getDefaultForeground();
+        });
     }
 
     /** 한글처럼 조합해서 넣는 글자. 조합 중인 글자가 바뀔 때마다 키 하나로 센다(확정만 하는 이벤트는 세지 않는다) */
@@ -109,7 +130,8 @@ public final class PowerModeService implements Disposable {
         if (text == null || text.getEndIndex() - text.getBeginIndex() <= ie.getCommittedCharacterCount()) return;
         for (Editor ed : EditorFactory.getInstance().getAllEditors()) {
             if (ed.getContentComponent() == e.getSource()) {
-                SwingUtilities.invokeLater(() -> typed(ed, "ime"));   // 편집기가 글자를 넣은 뒤에 커서 자리를 잡는다
+                char last = text.setIndex(text.getEndIndex() - 1);
+                SwingUtilities.invokeLater(() -> typed(ed, "ime", String.valueOf(last)));   // 편집기가 글자를 넣은 뒤에 커서 자리를 잡는다
                 return;
             }
         }
@@ -127,6 +149,7 @@ public final class PowerModeService implements Disposable {
         if (comboView == null) {
             PowerModeSettings s = PowerModeSettings.get();
             comboView = new ComboView(s.showCharacter ? s.character : null, COMBO_TIMEOUT_MS);
+            if (s.particleShape.equals("image")) loadPictures(s.particleImage);
         }
         if (editor != target) {
             detach();
@@ -136,6 +159,14 @@ public final class PowerModeService implements Disposable {
             editor.getComponent().addHierarchyBoundsListener(onMoved);
         }
         place();
+    }
+
+    private void loadPictures(String path) {
+        Application app = ApplicationManager.getApplication();
+        app.executeOnPooledThread(() -> {
+            List<BufferedImage> images = Pictures.load(path).images();
+            app.invokeLater(() -> pictures = images, ModalityState.any());
+        });
     }
 
     /** 편집기에서 층을 떼고 흔들던 것도 제자리에 돌려놓는다 */
@@ -171,12 +202,12 @@ public final class PowerModeService implements Disposable {
             r.translate(shakeBase.x - shakePlaced.x, shakeBase.y - shakePlaced.y);
         }
         Rectangle screen = r;   // 캐릭터는 이 자리의 오른쪽 위에 앉는다
-        if (isPrompt(editor)) {   // Air 입력칸은 낮아서 캐릭터는 탭 화면을 기준으로 앉히고, 파티클은 입력칸 둘레까지 튀게 한다
+        if (isPrompt(editor)) {   // Air 입력칸은 낮아서 탭 화면 전체를 쓴다. 탭이 없는 팝업이면 파티클만 입력칸 둘레까지 튀게 한다
             Container tab = view;
             while (tab != null && !tab.getClass().getName().equals(TAB_PANEL)) tab = tab.getParent();
             screen = tab == null ? null : SwingUtilities.convertRectangle(tab, new Rectangle(tab.getSize()), panes);
             int spill = JBUIScale.scale(PROMPT_SPILL);
-            r = new Rectangle(r.x - spill, r.y - spill, r.width + 2 * spill, r.height + 2 * spill).intersection(new Rectangle(panes.getSize()));
+            r = screen != null ? screen : new Rectangle(r.x - spill, r.y - spill, r.width + 2 * spill, r.height + 2 * spill).intersection(new Rectangle(panes.getSize()));
         }
         particles.setBounds(r);
         if (screen == null) {   // 탭이 아닌 작은 팝업 입력창에는 앉힐 자리가 없다
@@ -184,7 +215,7 @@ public final class PowerModeService implements Disposable {
             return;
         }
         if (comboView.getParent() != panes) panes.add(comboView, Integer.valueOf(JLayeredPane.DEFAULT_LAYER + 2));
-        int right = JBUIScale.scale(10), top = JBUIScale.scale(34);
+        int right = JBUIScale.scale(10), top = JBUIScale.scale(comboView.topGap());
         comboView.setLocation(screen.x + screen.width - comboView.getWidth() - right, screen.y + top);
     }
 

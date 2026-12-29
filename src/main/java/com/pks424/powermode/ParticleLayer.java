@@ -8,18 +8,19 @@ import java.awt.Color;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
-/** 편집기 위에 겹치는 투명한 층. 커서에서 튀는 네모 파티클을 그린다. 수치는 VS Code판 기본값과 같다 */
+/** 편집기 위에 겹치는 투명한 층. 커서에서 튀는 입자를 만들고 움직이고 그린다. 수치는 VS Code판 기본값과 같다 */
 final class ParticleLayer extends JComponent {
-    private static final int COUNT = 12, MAX = 500;
-    private static final double SIZE = 3.5, GRAVITY = 0.12, FADE = 0.94, STEP_MS = 1000.0 / 60;
+    /** 튀는 방식: 보통 · Enter 폭죽 · Backspace 빨려 들기 */
+    enum Kind { NORMAL, BIG, SUCK }
 
-    private static final class Particle {
-        double x, y, vx, vy, size, alpha = 1;
-        Color color;
-    }
+    private static final int COUNT = 12, MAX = 500;
+    private static final double SIZE = 3.5, GRAVITY = 0.12, STEP_MS = 1000.0 / 60;
 
     private final List<Particle> particles = new ArrayList<>();
     private Rectangle painted;      // 지난 프레임에 그린 자리(지워야 할 곳)
@@ -29,50 +30,63 @@ final class ParticleLayer extends JComponent {
     @Override
     public boolean contains(int x, int y) { return false; }
 
-    void burst(double x, double y, double now) {
+    /**
+     * 입자를 튀긴다. (px, py) 는 이 층 안의 좌표.
+     * text 는 방금 친 글자(없으면 null), color 가 null 이면 무지개색, pictures 는 「내 그림」 모양일 때 쓸 그림들
+     */
+    void burst(double px, double py, String shape, Kind kind, String text, Color color, List<BufferedImage> pictures, double now) {
         if (particles.isEmpty()) clock = now;
         hue = (hue + 17) % 360;
-        int count = (int) Math.max(1, Math.round(COUNT * (0.5 + Math.random())));
-        double k = JBUIScale.scale(1f);
+        double k = JBUIScale.scale(1f), x = px / k, y = py / k;
+        Supplier<Color> colors = color != null ? () -> color : () -> hsl(hue + Math.random() * 360, 0.9, 0.62);
+        Effects.Effect effect = Effects.ALL.get(shape);
+        if (effect != null) {
+            Effects.Origin from = new Effects.Origin(x, y, kind == Kind.BIG, SIZE / 4, text, colors.get());
+            int count = kind == Kind.SUCK ? 6 : kind == Kind.BIG ? effect.bigCount() : effect.count();
+            for (int i = 0; i < count; i++) {
+                boolean ember = kind == Kind.SUCK && shape.equals("fireworks");   // 로켓은 빨려 들면 이상해서 불티로 바꾼다
+                add(ember ? Effects.Spark.ember() : effect.maker().make(from, i), kind, x, y);
+            }
+            return;
+        }
+        boolean big = kind == Kind.BIG, image = shape.equals("image") && !pictures.isEmpty();   // 그림을 하나도 못 읽었으면 네모
+        // 그림은 크고 눈에 띄어서 여러 장이면 어지럽다: 키 하나에 1장, Enter 폭죽만 3장
+        int count = image ? big ? 3 : 1 : (int) Math.max(1, Math.round(COUNT * (big ? 3 : 1) * (0.5 + Math.random())));
         for (int i = 0; i < count; i++) {
-            if (particles.size() >= MAX) particles.remove(0);
-            Particle p = new Particle();
-            p.x = x;
-            p.y = y;
-            p.vx = (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random() * 2.2) * k;
-            p.vy = -(1.2 + Math.random() * 2.6) * k;
-            p.size = SIZE * (0.6 + Math.random() * 0.8) * k;
-            p.color = hsl(hue + Math.random() * 360, 0.9, 0.62);
-            particles.add(p);
+            add(image ? new Particle.Picture(pictures.get((int) (Math.random() * pictures.size())), x, y, SIZE, GRAVITY, big)
+                    : new Particle.Solid(shape.equals("star") ? Particle.STAR : shape.equals("heart") ? Particle.HEART : null,
+                    colors.get(), x, y, SIZE, GRAVITY, big), kind, x, y);
         }
     }
 
-    /** 흐른 시간만큼 움직이고 다시 그릴 자리를 알린다. 남은 파티클이 없으면 false */
+    private void add(Particle p, Kind kind, double x, double y) {
+        if (kind == Kind.SUCK) p.suckInto(x, y);
+        if (particles.size() >= MAX) particles.remove(0);
+        particles.add(p);
+    }
+
+    /** 흐른 시간만큼 움직이고 다시 그릴 자리를 알린다. 남은 입자가 없으면 false */
     boolean step(double now) {
         if (particles.isEmpty() && painted == null) return false;
-        double gravity = GRAVITY * JBUIScale.scale(1f);
+        double k = JBUIScale.scale(1f);
         for (int n = 0; clock + STEP_MS <= now; clock += STEP_MS) {
             if (++n > 6) {   // 화면이 잠깐 멈췄으면 밀린 만큼 다 따라잡지 않는다
                 clock = now;
                 break;
             }
-            for (Particle p : particles) {
-                p.vy += gravity;
-                p.x += p.vx;
-                p.y += p.vy;
-                p.alpha *= FADE;
-            }
+            List<Particle> born = new ArrayList<>();   // 움직이는 도중에 생긴 입자(터진 불꽃 등)
+            particles.removeIf(p -> !p.step(getHeight() / k, born::add));
+            particles.addAll(born.subList(0, Math.max(0, Math.min(born.size(), MAX - particles.size()))));
         }
-        particles.removeIf(p -> p.alpha < 0.04 || p.y > getHeight());
-        Rectangle now2 = null;
+        Rectangle area = null;
         for (Particle p : particles) {
-            int s = (int) Math.ceil(p.size) + 2;
-            Rectangle r = new Rectangle((int) (p.x - s / 2.0) - 1, (int) (p.y - s / 2.0) - 1, s + 2, s + 2);
-            if (now2 == null) now2 = r; else now2.add(r);
+            int r = (int) Math.ceil(p.reach() * k) + 2;
+            Rectangle one = new Rectangle((int) (p.x * k) - r, (int) (p.y * k) - r, 2 * r, 2 * r);
+            if (area == null) area = one; else area.add(one);
         }
         if (painted != null) repaint(painted);
-        if (now2 != null) repaint(now2);
-        painted = now2;
+        if (area != null) repaint(area);
+        painted = area;
         return painted != null;
     }
 
@@ -84,14 +98,18 @@ final class ParticleLayer extends JComponent {
 
     @Override
     protected void paintComponent(Graphics g0) {
-        Graphics2D g = (Graphics2D) g0.create();
+        double k = JBUIScale.scale(1f);
         for (Particle p : particles) {
+            Graphics2D g = (Graphics2D) g0.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
             g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, (float) p.alpha));
-            g.setColor(p.color);
-            int s = (int) Math.max(1, Math.round(p.size));
-            g.fillRect((int) Math.round(p.x - p.size / 2), (int) Math.round(p.y - p.size / 2), s, s);
+            g.scale(k, k);
+            g.translate(p.x, p.y);
+            p.paint(g);
+            g.dispose();
         }
-        g.dispose();
     }
 
     /** CSS 의 hsl() 과 같은 색. h 는 도(360 을 넘어도 됨), s·l 은 0~1 */

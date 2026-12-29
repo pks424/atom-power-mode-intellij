@@ -50,7 +50,7 @@ public final class TerminalTyping implements EditorFactoryListener {
             public void afterKeyEvent(TerminalKeyEvent e) {
                 // 터미널 하나에 화면이 둘(보통·전체 화면 프로그램용)이라 이 화면에 친 것만 센다
                 String key = e.getOutputModel() == model ? keyOf(e.getAwtEvent()) : null;
-                if (key != null) PowerModeService.get().typed(editor, key);
+                if (key != null) PowerModeService.get().typed(editor, key, key.equals("char") ? String.valueOf(e.getAwtEvent().getKeyChar()) : null);
             }
         });
     }

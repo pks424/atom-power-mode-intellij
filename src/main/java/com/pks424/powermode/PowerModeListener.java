@@ -25,7 +25,7 @@ public final class PowerModeListener implements AnActionListener, EditorFactoryL
     public void afterEditorTyping(char c, DataContext context) {
         // 한글이 확정될 때도 여기로 오지만 그 키는 서비스가 조합 이벤트에서 이미 셌다
         if (EventQueue.getCurrentEvent() instanceof InputMethodEvent) return;
-        PowerModeService.get().typed(CommonDataKeys.EDITOR.getData(context), "char");
+        PowerModeService.get().typed(CommonDataKeys.EDITOR.getData(context), "char", String.valueOf(c));
     }
 
     @Override

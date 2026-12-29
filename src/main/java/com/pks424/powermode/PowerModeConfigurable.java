@@ -1,7 +1,9 @@
 package com.pks424.powermode;
 
+import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory;
 import com.intellij.openapi.options.Configurable;
 import com.intellij.openapi.ui.ComboBox;
+import com.intellij.openapi.ui.TextFieldWithBrowseButton;
 import com.intellij.util.ui.FormBuilder;
 
 import javax.swing.DefaultListCellRenderer;
@@ -10,73 +12,108 @@ import javax.swing.JComponent;
 import javax.swing.JList;
 import javax.swing.JPanel;
 import java.awt.Component;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 /** 설정 화면: Settings > Tools > Atom Power Mode */
 public final class PowerModeConfigurable implements Configurable {
     private static final String NUMBER = "number";   // 캐릭터 대신 큰 숫자
-    private static final Map<String, String> NAMES = Map.of(
+    private static final Map<String, String> SHAPES = names(
+            "square", "네모 (기본)", "star", "별 ★", "heart", "하트 ♥",
+            "sakura", "효과 · 벚꽃잎", "daisy", "효과 · 데이지", "snow", "효과 · 눈송이", "dandelion", "효과 · 민들레 홀씨",
+            "firefly", "효과 · 반딧불이", "meteor", "효과 · 별똥별", "fireworks", "효과 · 불꽃놀이", "bubble", "효과 · 비눗방울",
+            "floatchar", "효과 · 글자 떠오르기", "image", "내 그림");
+    private static final Map<String, String> COLORS = names("rainbow", "무지개", "syntax", "친 글자의 문법 색 (코드 편집기만)");
+    private static final Map<String, String> DISPLAYS = names(
             "cat", "고양이", "chubbyCat", "통통 치즈냥", "dog", "강아지", "perkyDog", "쫑긋 강아지", "frog", "개구리",
             "cuteFrog", "말랑 개구리", "soldier", "호두까기 병정", "penguin", "꼬마 펭귄", "bunny", "솜뭉치 토끼", NUMBER, "캐릭터 없이 큰 숫자");
 
-    private final JCheckBox enabled = new JCheckBox("파워 모드 켜기");
-    private final JCheckBox particles = new JCheckBox("커서에서 파티클 튀기");
-    private final JCheckBox shake = new JCheckBox("콤보 30 부터 화면 흔들기");
-    private final JCheckBox terminal = new JCheckBox("터미널에서도 켜기 (Air 대화 화면 포함)");
-    private final ComboBox<String> display = new ComboBox<>();
+    /** 설정 하나: 화면에 보이는 값 · 저장된 값 · 화면에 넣기 · 저장하기 */
+    private record Item<T>(Supplier<T> shown, Function<PowerModeSettings, T> saved, Consumer<T> show, BiConsumer<PowerModeSettings, T> save) {
+        boolean isModified(PowerModeSettings s) { return !shown.get().equals(saved.apply(s)); }
+        void apply(PowerModeSettings s) { save.accept(s, shown.get()); }
+        void reset(PowerModeSettings s) { show.accept(saved.apply(s)); }
+    }
+
+    private final List<Item<?>> items = new ArrayList<>();
+
+    private final JCheckBox enabled = check("파워 모드 켜기", s -> s.enabled, (s, v) -> s.enabled = v);
+    private final JCheckBox particles = check("커서에서 파티클 튀기", s -> s.particles, (s, v) -> s.particles = v);
+    private final ComboBox<String> shape = choice(SHAPES, s -> s.particleShape, (s, v) -> s.particleShape = v);
+    private final TextFieldWithBrowseButton image = new TextFieldWithBrowseButton();
+    private final ComboBox<String> color = choice(COLORS, s -> s.syntaxColor ? "syntax" : "rainbow", (s, v) -> s.syntaxColor = v.equals("syntax"));
+    private final JCheckBox shake = check("콤보 30 부터 화면 흔들기", s -> s.shake, (s, v) -> s.shake = v);
+    private final JCheckBox terminal = check("터미널에서도 켜기 (Air 대화 화면 포함)", s -> s.terminal, (s, v) -> s.terminal = v);
+    private final ComboBox<String> display = choice(DISPLAYS, s -> s.showCharacter ? s.character : NUMBER, (s, v) -> {
+        s.showCharacter = !v.equals(NUMBER);
+        if (s.showCharacter) s.character = v;
+    });
+
+    public PowerModeConfigurable() {
+        items.add(new Item<>(image::getText, s -> s.particleImage, image::setText, (s, v) -> s.particleImage = v));
+        image.addBrowseFolderListener(null, FileChooserDescriptorFactory.singleFileOrDir());
+        shape.addActionListener(e -> image.setEnabled("image".equals(shape.getItem())));
+    }
 
     @Override
     public String getDisplayName() { return "Atom Power Mode"; }
 
     @Override
     public JComponent createComponent() {
-        display.removeAllItems();
-        Pet.ALL.keySet().forEach(display::addItem);
-        display.addItem(NUMBER);
-        display.setRenderer(new DefaultListCellRenderer() {
-            @Override
-            public Component getListCellRendererComponent(JList<?> list, Object id, int index, boolean selected, boolean focused) {
-                return super.getListCellRendererComponent(list, NAMES.getOrDefault(String.valueOf(id), ""), index, selected, focused);
-            }
-        });
         return FormBuilder.createFormBuilder()
                 .addComponent(enabled)
-                .addComponent(particles)
-                .addComponent(shake)
                 .addComponent(terminal)
+                .addComponent(particles)
+                .addLabeledComponent("파티클 모양:", shape)
+                .addLabeledComponent("그림 파일이나 폴더:", image)
+                .addLabeledComponent("파티클 색:", color)
+                .addComponent(shake)
                 .addLabeledComponent("콤보 표시:", display)
                 .addComponentFillVertically(new JPanel(), 0)
                 .getPanel();
     }
 
-    private static String displayOf(PowerModeSettings s) { return s.showCharacter ? s.character : NUMBER; }
+    // ---------- 설정 하나를 화면 부품에 잇기 ----------
+    private JCheckBox check(String label, Function<PowerModeSettings, Boolean> saved, BiConsumer<PowerModeSettings, Boolean> save) {
+        JCheckBox box = new JCheckBox(label);
+        items.add(new Item<>(box::isSelected, saved, box::setSelected, save));
+        return box;
+    }
 
-    @Override
-    public boolean isModified() {
-        PowerModeSettings s = PowerModeSettings.get();
-        return enabled.isSelected() != s.enabled || particles.isSelected() != s.particles || shake.isSelected() != s.shake
-                || terminal.isSelected() != s.terminal || !displayOf(s).equals(display.getItem());
+    /** names 는 저장되는 값 → 화면에 보일 이름 */
+    private ComboBox<String> choice(Map<String, String> names, Function<PowerModeSettings, String> saved, BiConsumer<PowerModeSettings, String> save) {
+        ComboBox<String> box = new ComboBox<>(names.keySet().toArray(new String[0]));
+        box.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object id, int index, boolean selected, boolean focused) {
+                return super.getListCellRendererComponent(list, names.getOrDefault(String.valueOf(id), ""), index, selected, focused);
+            }
+        });
+        items.add(new Item<>(box::getItem, saved, box::setItem, save));
+        return box;
+    }
+
+    private static Map<String, String> names(String... pairs) {
+        Map<String, String> map = new LinkedHashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) map.put(pairs[i], pairs[i + 1]);
+        return map;
     }
 
     @Override
+    public boolean isModified() { return items.stream().anyMatch(i -> i.isModified(PowerModeSettings.get())); }
+
+    @Override
     public void apply() {
-        PowerModeSettings s = PowerModeSettings.get();
-        s.enabled = enabled.isSelected();
-        s.particles = particles.isSelected();
-        s.shake = shake.isSelected();
-        s.terminal = terminal.isSelected();
-        s.showCharacter = !NUMBER.equals(display.getItem());
-        if (s.showCharacter) s.character = display.getItem();
+        items.forEach(i -> i.apply(PowerModeSettings.get()));
         PowerModeService.get().reset();
     }
 
     @Override
-    public void reset() {
-        PowerModeSettings s = PowerModeSettings.get();
-        enabled.setSelected(s.enabled);
-        particles.setSelected(s.particles);
-        shake.setSelected(s.shake);
-        terminal.setSelected(s.terminal);
-        display.setItem(displayOf(s));
-    }
+    public void reset() { items.forEach(i -> i.reset(PowerModeSettings.get())); }
 }

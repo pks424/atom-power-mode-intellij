@@ -39,6 +39,9 @@ final class ComboView extends JComponent {
                 : new Dimension(pet.stageWidth() * JBUIScale.scale(3), Pet.stageHeight() * JBUIScale.scale(3) + JBUIScale.scale(24));
     }
 
+    /** 화면 위 끝에서 띄울 거리. 캐릭터는 뛰어오를 자리가 그림 위쪽에 이미 비어 있다 */
+    int topGap() { return pet == null ? 9 : 0; }
+
     void key(String key, int combo, Font font, Color textColor, double now) {
         this.combo = combo;
         this.textColor = textColor;
