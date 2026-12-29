@@ -180,8 +180,10 @@ public final class PowerModeService implements Disposable {
     private void attach(Editor target) {
         PowerModeSettings s = PowerModeSettings.get();
         if (comboView == null) {
-            lastCharacter = s.character.equals("random") ? randomCharacter() : s.character;
-            comboView = new ComboView(s.showCombo && s.showCharacter ? lastCharacter : null, s.comboTimeout * 1000.0);
+            boolean random = s.character.equals("random");
+            lastCharacter = random ? randomCharacter() : s.character;
+            comboView = new ComboView(s.showCombo && s.showCharacter ? lastCharacter : null, s.comboTimeout * 1000.0,
+                    random ? ComboView.RANDOM_LINGER_MS : ComboView.PET_LINGER_MS);
         }
         if (pictures == null) {
             pictures = List.of();

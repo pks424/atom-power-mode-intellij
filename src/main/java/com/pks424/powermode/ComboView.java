@@ -15,17 +15,19 @@ import java.awt.RenderingHints;
 /** 편집기 오른쪽 위의 콤보 표시. 캐릭터 모드면 캐릭터 아래에 작은 숫자, 숫자 모드면 큰 숫자를 그린다 */
 final class ComboView extends JComponent {
     private static final double POP_MS = 110, FADE_MS = 1000;
-    private static final double PET_LINGER_MS = 5 * 60 * 1000;   // 콤보가 끝난 캐릭터는 이만큼 졸다가 사라진다
+    static final double PET_LINGER_MS = 5 * 60 * 1000, RANDOM_LINGER_MS = 60 * 1000;   // 콤보가 끝난 캐릭터는 이만큼 졸다가 사라진다. 랜덤이면 짧게 졸고 자리를 넘긴다
 
     private final double timeoutMs;   // 0 이면 콤보가 끝나지 않는다
+    private final double lingerMs;
     private Pet pet;               // 숫자 모드면 null
     private int combo;
     private double lastKey, now;
     private Color textColor = Color.WHITE;
 
     /** character 가 null 이면 숫자 모드 */
-    ComboView(String character, double timeoutMs) {
+    ComboView(String character, double timeoutMs, double lingerMs) {
         this.timeoutMs = timeoutMs;
+        this.lingerMs = lingerMs;
         if (character != null) pet = new Pet(character, timeoutMs > 0 ? timeoutMs : 10_000);
         setSize(getPreferredSize());
         setVisible(false);   // 첫 키에 나타난다
@@ -66,7 +68,7 @@ final class ComboView extends JComponent {
     }
 
     /** 졸던 캐릭터가 흐려지기 시작할 때까지 남은 시간(밀리초). 숫자 모드는 콤보와 함께 바로 사라진다 */
-    double lingerLeft(double now) { return timeoutMs == 0 ? Double.MAX_VALUE : lastKey + timeoutMs + PET_LINGER_MS - now; }
+    double lingerLeft(double now) { return timeoutMs == 0 ? Double.MAX_VALUE : lastKey + timeoutMs + lingerMs - now; }
 
     /** 캐릭터가 화면에 남아 졸고 있는가 */
     boolean isLingering() { return pet != null && combo == 0 && isVisible(); }
