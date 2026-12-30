@@ -49,7 +49,6 @@ public final class PowerModeService implements Disposable {
     private static final int FRAME_MS = 16, SHAKE_FULL = 100;   // 콤보 100 에서 가장 세게 흔들린다
     private static final String AIR_PROMPT = "com.intellij.air.frontend.prompt.AirPromptEditorTextField";   // JetBrains Air 입력칸. Air 가 없어도 돌도록 이름으로만 알아본다
     private static final String TAB_PANEL = "com.intellij.openapi.fileEditor.impl.EditorCompositePanel";   // 편집기 탭 하나의 화면 전체
-    private static final int PROMPT_SPILL = 60;   // 파티클이 입력칸 밖으로 튈 여유
     /** 터미널 화면에만 붙는 표시이자 그 커서 자리(편집기 안 좌표). TerminalTyping 이 붙인다 */
     static final Key<Supplier<Point>> TERMINAL_CARET = Key.create("atom.power.mode.terminal.caret");
 
@@ -95,7 +94,7 @@ public final class PowerModeService implements Disposable {
         if (!settings.enabled || target == null || target.isDisposed()) return;
         Supplier<Point> terminal = target.getUserData(TERMINAL_CARET);
         if (terminal != null ? !settings.terminal
-                : target.isViewer() || target.getEditorKind() != EditorKind.MAIN_EDITOR && !isPrompt(target)) return;
+                : target.isViewer() || target.getEditorKind() != EditorKind.MAIN_EDITOR && promptTab(target) == null) return;
         double now = now();
         attach(target);
         int combo = comboView.combo() + 1;
@@ -105,7 +104,7 @@ public final class PowerModeService implements Disposable {
         caret = SwingUtilities.convertPoint(target.getContentComponent(), caret, particles);
         boolean active = combo >= settings.activationThreshold;
         if (active && settings.particles && particles.getParent() != null) {
-            Color color = settings.syntaxColor && terminal == null && !isPrompt(target) ? syntaxColor(target) : null;
+            Color color = settings.syntaxColor && terminal == null && promptTab(target) == null ? syntaxColor(target) : null;
             particles.burst(caret.x, caret.y + target.getLineHeight() * 0.7, settings, ParticleLayer.Kind.of(key, settings.keyEffects),
                     text, color, pictures, now);
         }
@@ -172,9 +171,12 @@ public final class PowerModeService implements Disposable {
     // ---------- 층 붙이기 ----------
     private static JViewport viewport(Editor e) { return ((EditorEx) e).getScrollPane().getViewport(); }
 
-    private static boolean isPrompt(Editor e) {
-        Container parent = e.getComponent().getParent();
-        return parent != null && parent.getClass().getName().equals(AIR_PROMPT);
+    /** Air 입력칸이 들어 있는 탭 화면. Air 입력칸이 아니거나, 탭이 아닌 곳(Air 첫 화면·작은 팝업)이면 null 이고 효과를 내지 않는다 */
+    private static Container promptTab(Editor e) {
+        Container c = e.getComponent().getParent();
+        if (c == null || !c.getClass().getName().equals(AIR_PROMPT)) return null;
+        while (c != null && !c.getClass().getName().equals(TAB_PANEL)) c = c.getParent();
+        return c;
     }
 
     private void attach(Editor target) {
@@ -246,22 +248,16 @@ public final class PowerModeService implements Disposable {
             followLayout();
             r.translate(shakeBase.x - shakePlaced.x, shakeBase.y - shakePlaced.y);
         }
-        Rectangle screen = r;   // 캐릭터는 이 자리의 오른쪽 위에 앉는다
-        if (isPrompt(editor)) {   // Air 입력칸은 낮아서 탭 화면 전체를 쓴다. 탭이 없는 팝업이면 파티클만 입력칸 둘레까지 튀게 한다
-            Container tab = view;
-            while (tab != null && !tab.getClass().getName().equals(TAB_PANEL)) tab = tab.getParent();
-            screen = tab == null ? null : SwingUtilities.convertRectangle(tab, new Rectangle(tab.getSize()), panes);
-            int spill = JBUIScale.scale(PROMPT_SPILL);
-            r = screen != null ? screen : new Rectangle(r.x - spill, r.y - spill, r.width + 2 * spill, r.height + 2 * spill).intersection(new Rectangle(panes.getSize()));
-        }
+        Container tab = promptTab(editor);   // Air 입력칸은 낮아서 탭 화면 전체를 쓴다
+        if (tab != null) r = SwingUtilities.convertRectangle(tab, new Rectangle(tab.getSize()), panes);
         particles.setBounds(r);
-        if (screen == null || !PowerModeSettings.get().showCombo) {   // 탭이 아닌 작은 팝업 입력창에는 앉힐 자리가 없다
+        if (!PowerModeSettings.get().showCombo) {
             remove(comboView);
             return;
         }
         if (comboView.getParent() != panes) panes.add(comboView, Integer.valueOf(JLayeredPane.DEFAULT_LAYER + 2));
         int right = JBUIScale.scale(10), top = JBUIScale.scale(comboView.topGap());
-        comboView.setLocation(screen.x + screen.width - comboView.getWidth() - right, screen.y + top);
+        comboView.setLocation(r.x + r.width - comboView.getWidth() - right, r.y + top);   // 오른쪽 위
     }
 
     private static void remove(JComponent c) {
