@@ -35,10 +35,12 @@ final class Pet {
                String f, String face, double sq, double lean, Double sx, Integer dir) {}
     record Scene(int dy, boolean open, int[][] arm, int[] paw, List<Px> ov) {}
     record Groom(List<Px> lift, Map<String, Scene> scenes) {}
+    /** 불: at 입의 {행, 열}, art 는 작은 불 → 중간 → 큰 불 두 장 */
+    record Breath(int[] at, Map<java.lang.Character, String> pal, List<List<String>> art) {}
     record Character(int w, int gw, int ox, int tail, double jump, String line, char bg, Map<java.lang.Character, String> pal,
                      List<String> head, Map<String, List<String>> body, Map<String, List<Px>> face,
                      Map<String, List<String>> full, int fullBreath, int[] sqRows, List<Px> wag, double wagT, List<Px> pant,
-                     String backSwap, List<Px> backMarks, Groom groom, List<List<Seg>> dances, Map<String, List<Seg>> one) {}
+                     String backSwap, List<Px> backMarks, Groom groom, Breath breath, List<List<Seg>> dances, Map<String, List<Seg>> one) {}
 
     static final Map<String, Character> ALL = load();
 
@@ -270,7 +272,7 @@ final class Pet {
             overlay(rows, extra, 0);
             squash(rows, (int) Math.round(squash));
         }
-        return project(rows, back);
+        return project(rows, back, "fire".equals(face) && Math.cos(spin) > .9 ? flame(sec) : List.of());
     }
 
     /** 몸 행을 빼서 누르거나(n < 0) 복제해서 늘인다(n > 0) */
@@ -280,8 +282,13 @@ final class Pet {
         for (int i = 0; i < Math.min(3, n); i++) rows.add(first, rows.get(first).clone());
     }
 
+    /** 불 뿜는 구간의 진행에 맞는 불 그림: 커졌다가 일렁이고 끝에서 사그라든다 */
+    private List<String> flame(double sec) {
+        return ch.breath.art.get(t < .06 || t > .94 ? 0 : t < .14 || t > .86 ? 1 : 2 + (int) ((long) (sec / 0.09) % 2));
+    }
+
     /** 행 그림을 무대 칸에 옮긴다: 회전은 가로를 눌러서, 기울기는 윗행을 옆으로 밀어서 나타내고 둘레에 외곽선을 두른다 */
-    private Picture project(List<char[]> rows, boolean back) {
+    private Picture project(List<char[]> rows, boolean back, List<String> flame) {
         int w = ch.w, h = rows.size(), lift = (int) Math.round(air);
         int nw = (int) Math.max(2, Math.round(w * Math.abs(Math.cos(spin))));
         int left = (int) -Math.round(nw / 2.0) + (int) Math.round(sx);
@@ -298,6 +305,14 @@ final class Pet {
         int line = Color.decode(ch.line).getRGB();
         for (long k : cells.keySet().toArray(new Long[0])) {
             for (int[] d : SIDES) cells.putIfAbsent(cell((int) (k >> 32) + d[0], (int) k + d[1]), line);
+        }
+        for (int j = 0; j < flame.size(); j++) {   // 불: 외곽선 없이 입 앞 칸에 붙인다(그림은 왼쪽을 보고 있어 왼쪽으로 뻗는다)
+            String row = flame.get(j);
+            int y = ch.breath.at[0] - h - lift + j - flame.size() / 2;
+            for (int i = 0; i < row.length(); i++) {
+                int c = ch.breath.at[1] - row.length() + i;
+                if (row.charAt(i) != '.') cells.put(cell(left + (flip ? w - 1 - c : c), y), Color.decode(ch.breath.pal.get(row.charAt(i))).getRGB());
+            }
         }
         return new Picture(cells, left + nw - 4, -h + 1 - lift);
     }

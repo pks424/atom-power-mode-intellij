@@ -33,7 +33,7 @@ const data = mapValues(CHARS, c => ({
     w: c.w, gw: c.gw || 40, ox: c.ox || 16, tail: c.tail, jump: c.jump, line: c.line, bg: c.bg || 'g', pal: c.pal,
     head: c.head, body: c.body, face: mapValues(c.face, px), full: c.full || {}, fullBreath: c.fullBreath || 0,
     sqRows: c.sqRows, wag: px(c.wag), wagT: c.wagT || 1, pant: px(c.pant), backSwap: c.backSwap || '', backMarks: px(c.backMarks),
-    groom: groom(c.groom), dances: c.R.map(list => list.map(seg)), one: mapValues(c.one, list => list.map(seg))
+    groom: groom(c.groom), breath: c.breath, dances: c.R.map(list => list.map(seg)), one: mapValues(c.one, list => list.map(seg))
 }));
 fs.writeFileSync(out, '{\n' + Object.keys(data).map(k => JSON.stringify(k) + ':' + JSON.stringify(data[k])).join(',\n') + '\n}\n');
 console.log(Object.keys(data).length + '종 → ' + out);

@@ -40,6 +40,7 @@ public final class PowerModeConfigurable implements Configurable {
     private static final Map<String, String> DISPLAYS = names(
             "cat", "고양이", "chubbyCat", "통통 치즈냥", "dog", "강아지", "perkyDog", "쫑긋 강아지", "frog", "개구리",
             "cuteFrog", "말랑 개구리", "soldier", "호두까기 병정", "penguin", "꼬마 펭귄", "bunny", "솜뭉치 토끼",
+            "rex", "아기 티라노 (불 뿜기)",
             "random", "랜덤 (IDE를 켤 때, 1분 넘게 쉬었다 칠 때 바뀜)", NUMBER, "캐릭터 없이 큰 숫자", NONE, "표시 안 함");
     private static final Map<String, String> MILESTONES = names("off", "끔",
             "subtle", "작게: 콤보 표시 아래에 작은 글씨", "full", "크게: 테두리가 번쩍이고 가운데에 큰 글씨");
